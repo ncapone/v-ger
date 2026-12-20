@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voyager OS 4.0 patcher</title>
+<meta name="claude:search" content="A browser tool that turns the stock Minimoog Voyager OS 3.6 firmware bank files (.syx) into OS 4.0 files with an arpeggiator, step sequencer, MIDI note out, envelope extras and paraphonic modes. You drop in the original bank A, C and D SysEx files, it checks them and builds the new ones. Styled like a synth front panel with a backlit LCD that shows progress. Also called a firmware patcher or SysEx converter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ec,#0f0f0f);--ink:light-dark(#17140f,#ece8e1);--soft:light-dark(#5e574c,#a9a297);--card:light-dark(#fff,#1b1a18);--line:light-dark(#ddd6ca,#2e2c28);--panel:#151413;--wood:#6b3f22;--lcd:#2350d8;--lcdi:#e9f0ff;--ok:#1f9d55;--bad:#e0442e;--acc:#ff7a1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+button,.btn{font:600 16px Inter,sans-serif;min-height:44px;padding:10px 20px;border-radius:8px;border:0;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
+button:focus-visible,.btn:focus-visible,label:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#top{background:var(--panel);color:#f1ede6;border-bottom:10px solid var(--wood)}
+#top .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,4vw,48px);align-items:center}
+#top h1{font-size:clamp(32px,5vw,50px)}
+#top p{color:#cfc8bd;max-width:34em;margin:14px 0 22px}
+#lcd{background:var(--lcd);border-radius:6px;padding:14px 16px;box-shadow:inset 0 0 0 3px #0c1c55,inset 0 0 40px rgba(0,0,0,.35),0 0 0 10px #0b0b0b,0 0 0 12px #333;font:clamp(17px,2.6vw,25px)/1.12 VT323,ui-monospace,monospace;color:var(--lcdi);white-space:pre;overflow:hidden}
+#lcd div{min-height:1.12em}
+#lcd .inv{background:var(--lcdi);color:var(--lcd)}
+#drop{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#pick{background:var(--acc);color:#1a0d02}
+#pick input{position:absolute;opacity:0;width:1px;height:1px}
+#hint{color:#a9a196;font-size:14px}
+#top.over #lcd{box-shadow:inset 0 0 0 3px #0c1c55,0 0 0 10px #0b0b0b,0 0 0 12px var(--acc)}
+@media(max-width:760px){#top .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header id="top" class="band">
+  <div class="wrap">
+    <div>
+      <h1>Voyager OS 4.0 patcher</h1>
+      <p>Turns the stock OS 3.6 firmware files into OS 4.0: arpeggiator, step sequencer, MIDI note out, envelope extras and paraphonic modes. Everything happens in this page; nothing is uploaded.</p>
+      <div id="drop">
+        <label class="btn" id="pick">Choose 3.6 .syx files<input id="files" type="file" accept=".syx,application/octet-stream" multiple></label>
+        <span id="hint">or drop them on this panel</span>
+      </div>
+    </div>
+    <div id="lcd" aria-live="polite"></div>
+  </div>
+</header>
+
+<style>
+#banks .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.bk{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+.bk h2{font-size:22px;display:flex;justify-content:space-between;gap:8px}
+.bk .st{font-weight:600;margin-top:6px}
+.bk .st.ok{color:var(--ok)}.bk .st.bad{color:var(--bad)}.bk .st.wait{color:var(--soft)}
+.bk p{margin:6px 0 0;color:var(--soft);font-size:14px}
+#act{margin-top:20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#go{background:var(--ink);color:var(--bg)}
+#go:disabled{opacity:.35;cursor:not-allowed}
+#save{background:var(--ok);color:#fff}
+#links a{background:var(--ok);color:#fff}
+#msg{color:var(--soft)}
+#msg.bad{color:var(--bad)}
+@media(max-width:700px){#banks .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="banks" class="band">
+  <div class="wrap" id="cards"></div>
+  <div class="wrap" style="display:block">
+    <div id="act">
+      <button id="go" disabled>Build OS 4.0 files</button>
+      <button id="save" hidden>Save Voyager_OS_4.0.zip</button>
+      <span id="links" hidden style="display:flex;flex-wrap:wrap;gap:10px"></span>
+      <span id="msg">Bank B is not needed and never changed.</span>
+    </div>
+  </div>
+</section>
+
+<style>
+#how{background:var(--card);border-top:1px solid var(--line)}
+#how .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,64px)}
+#how h2{font-size:clamp(26px,3vw,34px);margin-bottom:16px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start}
+.steps b{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--panel);color:#fff;font:700 20px "Inter Tight",sans-serif}
+.steps li.warn b{background:var(--bad)}
+.feat{margin:0;padding-left:1.1em}
+.feat li{margin-bottom:8px}
+.note{color:var(--soft);font-size:14px;margin-top:18px}
+@media(max-width:760px){#how .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="how" class="band">
+  <div class="wrap">
+    <div>
+      <h2>Install order matters</h2>
+      <ol class="steps">
+        <li><b>1</b><span>Send <strong>bank A</strong> to the Voyager with your SysEx tool, as for a normal firmware update.</span></li>
+        <li><b>2</b><span>Then <strong>bank C</strong>.</span></li>
+        <li><b>3</b><span>Then <strong>bank D</strong>. The main screen should read “(Prog ROM Ver. 4.0)”.</span></li>
+        <li class="warn"><b>!</b><span>Never send bank B. To go back to 3.6, send your original A, C and D files the same way.</span></li>
+      </ol>
+    </div>
+    <div>
+      <h2>What 4.0 adds</h2>
+      <ul class="feat">
+        <li><strong>Arpeggiator</strong> (Edit menu): Up, Down, Up&amp;Down, Random, Assign; 1–3 octaves; synced rates or free Speed; latch (or hold EDIT 2 s); Swing 0–100 %; Gate Off–100 %.</li>
+        <li><strong>Step Sequencer</strong>: 16 steps with rests (MASTER) and ties (EDIT), chord steps in paraphonic modes, key transposes, own rate, sync, latch, Swing and Gate. Not saved at power-off.</li>
+        <li><strong>MIDI note out</strong> for arpeggiator and sequencer notes, on the Voyager’s MIDI out channel.</li>
+        <li><strong>MIDI control</strong> of the new settings on CC 89–113.</li>
+        <li><strong>Filter and Volume Envelope</strong> pages: Delay, Hold, Vel Amt, KB Track, Reset, Loop.</li>
+        <li><strong>Para 2 and Para 3</strong> keyboard modes, with the Oscillator Tune page and Beat Freq.</li>
+      </ul>
+      <p class="note">Unofficial modification, not from the instrument’s maker, and not yet fully tested on hardware. The page only accepts the exact OS 3.6 files and checks every byte it produces.</p>
+    </div>
+  </div>
+</section>
+
+<script type="application/json" id="pdata">{"A": {"orig_crc": 1651816303, "new_crc": 911745170, "patch": "AC4A0AADOa7KANgABzfDIP9DMzEBOQACsHoC1gAChJ8C3wACkJ8DZgABHQPdAAEcBLoAA815nwUHAAPDAJoVpQADw5iXFlkAA8OYlxZtAAPDmJcWnAADw5iXFqgAA8OYlxbXAAPDmJcW7AADw5iXFxIAA8OYlxcwAAPDmJcXTQADw5iXF3UAA8OYlxelAAPDmJcX1QAJw5iXyfYgw5iXLTsAAlN7LUIAAR0tTQACNnstbQACjXstgAACx3stiQACAXwtoAACO3wt2QACZPhTfgAEzXuWAFSdAATNTZgAVKsABM1RmABUugAEzVWYAFTIAATNWZgAVNYABM1dmABU5AAEzWGYAFTyAATNZZgAVQAABM1pmABVIAADw4CYVeUAA8Pcl1b+AAPD6JdYjQADwzGebMQAA8MAlnqwAkn1xdXl7Tg49T4E7Tk4IQD9EQCWAeAC7bA+A+05OCEA+hEAmgEABu2wPgLtOTghQPwRAJIBwAPtsPHtOTghAJk2ABEBmQH/AO2wIeCYNgAR4ZgBDwDtsD54MgSZPgcyA5k+AzIGmT4BMhKZPloyDpk+MjITmTLMmT6lMheZzeGT4dHB8cNaUgYGBgUFBQUFBQUFBQUFBQUGBgYEBQEFAQ8PDg4OAPCb8MXwAPBf8c3xXvKV8s/y3PNslBH1TPUp9sT2Gffv8GL6nvpb9HH3MEfP93AwAPDU8hb0FvQF+zHwsPDa8P7wqPEd8nLyrPIb8zX03vQ29fX1e/bw9kf3S/GF+sH6sfS395tH7vcMMQvw4vIh9CH0D/s08MDw6vAP8avxIPJ18q/yHvM49HuUOfX49X728/ZK96bziPrE+sf1uveeR/H3DjEd8PfyM/Qz9CD7RfDB8OvwMfGz8S7yffK38lLzbfSYlEL1D/ag9gz3ZPdG9Yn6xfo49sT3tUf89ycxIfD78jf0N/Qk+0/wwvDs8FnxzPFd8pTyzvKA85v0EPVL9Sj2vvYY93D3e/aK+sb6rfbO98pHG/hAMQ7w5fIk9CT0EvsuABhgLgEYXC4CGFguAxhULgQYUC4FGEwuBhhILgcYRC4IGEAuCRg8LgoYOC4LGDQuDBgwLg0YLC4OGCguDxgkLhAYIC4RGBwuEhgYLhMYFC4UGBAuFRgMLhYYCC4XGAQuGBgAX33GcG8ml3M+ATKJl8k6iZe3yK8yiZflITr7zaWf4cl96wADNC4w"}, "C": {"orig_crc": 4006121602, "new_crc": 3893086723, "patch": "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"}, "D": {"orig_crc": 4051084236, "new_crc": 3880097213, "patch": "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"}, "B": {"orig_crc": 2042273857}}</script>
+<script>
+// Voyager OS 3.6 -> 4.0 patcher core: SysEx codec, patch, zip. No DOM.
+const VP = (() => {
+  const HEADER = [0xF0, 0x04, 0x01, 0x00];
+  const SIZE = 0x8000;
+  const BANKS = 'ABCD';
+
+  const CRC_T = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(u8) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = CRC_T[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function keystream(n) {
+    const out = new Uint8Array(n);
+    let k = 0x71;
+    for (let i = 0; i < n; i++) {
+      out[i] = k;
+      k = (k - 1) & 0xFF;
+      k = ((k << 1) | (k >> 7)) & 0xFF;
+    }
+    return out;
+  }
+
+  function sum24(u8) {
+    let s = 0;
+    for (let i = 0; i < u8.length; i++) s = (s + u8[i]) & 0xFFFFFF;
+    return s;
+  }
+
+  // -> {bank, image, stored, calc}; throws Error with a readable message
+  function decode(syx) {
+    const n = syx.length;
+    if (n < 10 || HEADER.some((b, i) => syx[i] !== b) || syx[n - 1] !== 0xF7 || (syx[4] & 0x7C) !== 0x7C)
+      throw new Error('not a Voyager firmware bank file');
+    const bank = BANKS[syx[4] & 3];
+    const raw = new Uint8Array(3 + SIZE);
+    let acc = 0, nb = 0, o = 0;
+    for (let i = 5; i < n - 1 && o < raw.length; i++) {
+      acc |= (syx[i] & 0x7F) << nb;
+      nb += 7;
+      while (nb >= 8 && o < raw.length) { raw[o++] = acc & 0xFF; acc >>>= 8; nb -= 8; }
+    }
+    if (o < raw.length) throw new Error('file is too short');
+    const ks = keystream(raw.length);
+    for (let i = 0; i < raw.length; i++) raw[i] ^= ks[i];
+    const stored = (raw[0] << 16) | (raw[1] << 8) | raw[2];
+    const image = raw.slice(3);
+    return { bank, image, stored, calc: sum24(image) };
+  }
+
+  function encode(image, bank) {
+    const s = sum24(image);
+    const plain = new Uint8Array(3 + SIZE);
+    plain[0] = s >> 16; plain[1] = (s >> 8) & 0xFF; plain[2] = s & 0xFF;
+    plain.set(image, 3);
+    const ks = keystream(plain.length);
+    for (let i = 0; i < plain.length; i++) plain[i] ^= ks[i];
+    const out = [...HEADER, 0x7C | BANKS.indexOf(bank)];
+    let acc = 0, nb = 0;
+    for (let i = 0; i < plain.length; i++) {
+      acc |= plain[i] << nb;
+      nb += 8;
+      while (nb >= 7) { out.push(acc & 0x7F); acc >>>= 7; nb -= 7; }
+    }
+    if (nb) out.push(acc & 0x7F);
+    out.push(0xF7);
+    return new Uint8Array(out);
+  }
+
+  function b64(s) {
+    const bin = atob(s);
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+
+  // patch blob: u16 count, then per run u16 offset, u16 length, bytes (big-endian)
+  function applyPatch(image, blob) {
+    const out = image.slice();
+    let p = 2;
+    const count = (blob[0] << 8) | blob[1];
+    for (let r = 0; r < count; r++) {
+      const off = (blob[p] << 8) | blob[p + 1];
+      const len = (blob[p + 2] << 8) | blob[p + 3];
+      p += 4;
+      out.set(blob.subarray(p, p + len), off);
+      p += len;
+    }
+    return out;
+  }
+
+  // classify one dropped file against the data table
+  function identify(bytes, data) {
+    const d = decode(bytes);
+    if (d.stored !== d.calc) throw new Error(`bank ${d.bank}: checksum does not match, the file is damaged`);
+    const c = crc32(d.image);
+    const info = data[d.bank];
+    if (d.bank === 'B') return { bank: 'B', state: 'ignored' };
+    if (c === info.orig_crc) return { bank: d.bank, state: 'original', image: d.image };
+    if (c === info.new_crc) return { bank: d.bank, state: 'patched', image: d.image };
+    return { bank: d.bank, state: 'unknown' };
+  }
+
+  function build(images, data) {
+    const out = {};
+    for (const b of 'ACD') {
+      const img = applyPatch(images[b], b64(data[b].patch));
+      if (crc32(img) !== data[b].new_crc) throw new Error(`bank ${b}: patched image failed its check`);
+      out[b] = encode(img, b);
+    }
+    return out;
+  }
+
+  // minimal store-only zip
+  function zip(files) {
+    const enc = new TextEncoder();
+    const parts = [], central = [];
+    let off = 0;
+    const d = new Date();
+    const dosT = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+    const dosD = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    for (const f of files) {
+      const name = enc.encode(f.name), data = f.data, crc = crc32(data);
+      const lh = new DataView(new ArrayBuffer(30));
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0, true);
+      lh.setUint16(8, 0, true); lh.setUint16(10, dosT, true); lh.setUint16(12, dosD, true);
+      lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true);
+      lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+      parts.push(new Uint8Array(lh.buffer), name, data);
+      const ch = new DataView(new ArrayBuffer(46));
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true);
+      ch.setUint16(8, 0, true); ch.setUint16(10, 0, true); ch.setUint16(12, dosT, true); ch.setUint16(14, dosD, true);
+      ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true);
+      ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+      central.push(new Uint8Array(ch.buffer), name);
+      off += 30 + name.length + data.length;
+    }
+    const cdSize = central.reduce((s, x) => s + x.length, 0);
+    const end = new DataView(new ArrayBuffer(22));
+    end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+    end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+    const all = [...parts, ...central, new Uint8Array(end.buffer)];
+    const out = new Uint8Array(all.reduce((s, x) => s + x.length, 0));
+    let p = 0;
+    for (const x of all) { out.set(x, p); p += x.length; }
+    return out;
+  }
+
+  return { decode, encode, identify, build, zip, crc32 };
+})();
+if (typeof module !== 'undefined') module.exports = VP;
+
+</script>
+<script>
+{
+  const data = JSON.parse(document.getElementById('pdata').textContent);
+  const $ = id => document.getElementById(id);
+  const state = { A: null, C: null, D: null };   // {state, image, name}
+  let built = null;
+  const label = { original: 'Original 3.6 ✓', patched: 'Already 4.0', unknown: 'Not the 3.6 file', bad: 'Unreadable' };
+  const cls = { original: 'ok', patched: 'bad', unknown: 'bad', bad: 'bad' };
+
+  function lcd(lines) {
+    $('lcd').replaceChildren(...lines.map(l => {
+      const d = document.createElement('div');
+      const inv = l.startsWith('!');
+      d.textContent = (inv ? l.slice(1) : l).padEnd(21).slice(0, 21);
+      if (inv) d.className = 'inv';
+      return d;
+    }));
+  }
+
+  function draw() {
+    const cards = ['A', 'C', 'D'].map(b => {
+      const s = state[b];
+      const k = s ? s.state : 'wait';
+      return `<div class="bk"><h2><span>Bank ${b}</span><span style="color:var(--soft);font-weight:600">${b === 'A' ? '1st' : b === 'C' ? '2nd' : '3rd'}</span></h2>
+        <div class="st ${cls[k] || 'wait'}">${s ? label[k] : 'Missing'}</div><p data-n></p></div>`;
+    });
+    $('cards').innerHTML = cards.join('');
+    ['A', 'C', 'D'].forEach((b, i) => {
+      $('cards').children[i].querySelector('[data-n]').textContent = state[b] ? state[b].name : 'Waiting for the file';
+    });
+    const ready = ['A', 'C', 'D'].every(b => state[b] && state[b].state === 'original');
+    $('go').disabled = !ready || !!built;
+    const row = b => {
+      const s = state[b];
+      const t = !s ? 'waiting' : s.state === 'original' ? 'OS 3.6 ok' : s.state === 'patched' ? 'already 4.0' : 'wrong file';
+      return `Bank ${b}  ${t}`;
+    };
+    lcd(built
+      ? ['!   Voyager OS 4.0   ', 'Bank A  ready', 'Bank C  ready', 'Bank D  ready', '', 'Send 1 A, 2 C, 3 D', 'Never send bank B', '! (Prog ROM Ver. 4.0) ']
+      : ['!   OS 3.6 -> 4.0    ', row('A'), row('C'), row('D'), '',
+         ready ? 'All three found.' : 'Drop the 3.6 files', ready ? 'Press Build.' : 'A, C and D (.syx)', '! (Prog ROM Ver. 3.6) ']);
+  }
+
+  function msg(t, bad) { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; }
+
+  async function take(fileList) {
+    built = null;
+    $('save').hidden = true; $('links').hidden = true; $('links').replaceChildren();
+    const notes = [];
+    for (const f of fileList) {
+      try {
+        const r = VP.identify(new Uint8Array(await f.arrayBuffer()), data);
+        if (r.bank === 'B') { notes.push(`${f.name}: bank B is not needed, skipped.`); continue; }
+        state[r.bank] = { state: r.state, image: r.image, name: f.name };
+        if (r.state === 'patched') notes.push(`${f.name} is already OS 4.0; use the original 3.6 file.`);
+        if (r.state === 'unknown') notes.push(`${f.name} is a bank ${r.bank} file but not the stock OS 3.6 one.`);
+      } catch (e) {
+        notes.push(`${f.name}: ${e.message}.`);
+      }
+    }
+    draw();
+    msg(notes.join(' ') || 'Bank B is not needed and never changed.', notes.length > 0);
+  }
+
+  $('files').addEventListener('change', e => { take([...e.target.files]); e.target.value = ''; });
+  const top = $('top');
+  for (const ev of ['dragenter', 'dragover']) top.addEventListener(ev, e => { e.preventDefault(); top.classList.add('over'); });
+  for (const ev of ['dragleave', 'drop']) top.addEventListener(ev, e => { e.preventDefault(); top.classList.remove('over'); });
+  top.addEventListener('drop', e => take([...e.dataTransfer.files]));
+  for (const ev of ['dragover', 'drop']) document.addEventListener(ev, e => e.preventDefault());
+
+  const names = { A: '1_bank_A_OS4.0.syx', C: '2_bank_C_OS4.0.syx', D: '3_bank_D_OS4.0.syx' };
+  const readme = 'Minimoog Voyager OS 4.0 (made from your OS 3.6 files)\r\n\r\nSend 1 (bank A), then 2 (bank C), then 3 (bank D).\r\nNever send bank B.\r\nTo go back, send your original OS 3.6 A, C and D files.\r\n';
+
+  $('go').addEventListener('click', async () => {
+    try {
+      const out = VP.build({ A: state.A.image, C: state.C.image, D: state.D.image }, data);
+      built = out;
+      draw();
+      const inClaude = !!(window.claude && window.claude.use);
+      if (inClaude) {
+        const dl = await window.claude.use('downloads');
+        if (dl) {
+          $('save').hidden = false;
+          msg('Built and checked. Save the zip, then unzip it for the three .syx files.');
+        } else {
+          msg('Built and checked, but saving is not available in this view. Open the page in claude.ai in a browser.', true);
+        }
+      } else {
+        const ls = $('links');
+        for (const b of ['A', 'C', 'D']) {
+          const a = document.createElement('a');
+          a.className = 'btn';
+          a.href = URL.createObjectURL(new Blob([out[b]], { type: 'application/octet-stream' }));
+          a.download = names[b];
+          a.textContent = names[b];
+          ls.append(a);
+        }
+        ls.hidden = false;
+        msg('Built and checked. Save all three files.');
+      }
+    } catch (e) {
+      msg(e.message, true);
+    }
+  });
+
+  $('save').addEventListener('click', async () => {
+    try {
+      const dl = await window.claude.use('downloads');
+      const z = VP.zip([
+        { name: names.A, data: built.A }, { name: names.C, data: built.C }, { name: names.D, data: built.D },
+        { name: 'INSTALL.txt', data: new TextEncoder().encode(readme) }]);
+      await dl.save({ filename: 'Voyager_OS_4.0.zip', data: new Blob([z]) });
+      msg('Saved. Unzip it, then send 1, 2, 3 in that order.');
+    } catch (e) {
+      msg(e && e.code === 'declined' ? 'Save cancelled.' : 'Could not save: ' + (e && (e.message || e.code)), true);
+    }
+  });
+
+  draw();
+}
+</script>
+</body>
+</html>

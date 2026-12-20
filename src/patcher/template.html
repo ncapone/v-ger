@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voyager OS 4.0 patcher</title>
+<meta name="claude:search" content="A browser tool that turns the stock Minimoog Voyager OS 3.6 firmware bank files (.syx) into OS 4.0 files with an arpeggiator, step sequencer, MIDI note out, envelope extras and paraphonic modes. You drop in the original bank A, C and D SysEx files, it checks them and builds the new ones. Styled like a synth front panel with a backlit LCD that shows progress. Also called a firmware patcher or SysEx converter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=VT323&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f1ec,#0f0f0f);--ink:light-dark(#17140f,#ece8e1);--soft:light-dark(#5e574c,#a9a297);--card:light-dark(#fff,#1b1a18);--line:light-dark(#ddd6ca,#2e2c28);--panel:#151413;--wood:#6b3f22;--lcd:#2350d8;--lcdi:#e9f0ff;--ok:#1f9d55;--bad:#e0442e;--acc:#ff7a1a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+button,.btn{font:600 16px Inter,sans-serif;min-height:44px;padding:10px 20px;border-radius:8px;border:0;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
+button:focus-visible,.btn:focus-visible,label:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#top{background:var(--panel);color:#f1ede6;border-bottom:10px solid var(--wood)}
+#top .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(20px,4vw,48px);align-items:center}
+#top h1{font-size:clamp(32px,5vw,50px)}
+#top p{color:#cfc8bd;max-width:34em;margin:14px 0 22px}
+#lcd{background:var(--lcd);border-radius:6px;padding:14px 16px;box-shadow:inset 0 0 0 3px #0c1c55,inset 0 0 40px rgba(0,0,0,.35),0 0 0 10px #0b0b0b,0 0 0 12px #333;font:clamp(17px,2.6vw,25px)/1.12 VT323,ui-monospace,monospace;color:var(--lcdi);white-space:pre;overflow:hidden}
+#lcd div{min-height:1.12em}
+#lcd .inv{background:var(--lcdi);color:var(--lcd)}
+#drop{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#pick{background:var(--acc);color:#1a0d02}
+#pick input{position:absolute;opacity:0;width:1px;height:1px}
+#hint{color:#a9a196;font-size:14px}
+#top.over #lcd{box-shadow:inset 0 0 0 3px #0c1c55,0 0 0 10px #0b0b0b,0 0 0 12px var(--acc)}
+@media(max-width:760px){#top .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header id="top" class="band">
+  <div class="wrap">
+    <div>
+      <h1>Voyager OS 4.0 patcher</h1>
+      <p>Turns the stock OS 3.6 firmware files into OS 4.0: arpeggiator, step sequencer, MIDI note out, envelope extras and paraphonic modes. Everything happens in this page; nothing is uploaded.</p>
+      <div id="drop">
+        <label class="btn" id="pick">Choose 3.6 .syx files<input id="files" type="file" accept=".syx,application/octet-stream" multiple></label>
+        <span id="hint">or drop them on this panel</span>
+      </div>
+    </div>
+    <div id="lcd" aria-live="polite"></div>
+  </div>
+</header>
+
+<style>
+#banks .wrap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.bk{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+.bk h2{font-size:22px;display:flex;justify-content:space-between;gap:8px}
+.bk .st{font-weight:600;margin-top:6px}
+.bk .st.ok{color:var(--ok)}.bk .st.bad{color:var(--bad)}.bk .st.wait{color:var(--soft)}
+.bk p{margin:6px 0 0;color:var(--soft);font-size:14px}
+#act{margin-top:20px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+#go{background:var(--ink);color:var(--bg)}
+#go:disabled{opacity:.35;cursor:not-allowed}
+#save{background:var(--ok);color:#fff}
+#links a{background:var(--ok);color:#fff}
+#msg{color:var(--soft)}
+#msg.bad{color:var(--bad)}
+@media(max-width:700px){#banks .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="banks" class="band">
+  <div class="wrap" id="cards"></div>
+  <div class="wrap" style="display:block">
+    <div id="act">
+      <button id="go" disabled>Build OS 4.0 files</button>
+      <button id="save" hidden>Save Voyager_OS_4.0.zip</button>
+      <span id="links" hidden style="display:flex;flex-wrap:wrap;gap:10px"></span>
+      <span id="msg">Bank B is not needed and never changed.</span>
+    </div>
+  </div>
+</section>
+
+<style>
+#how{background:var(--card);border-top:1px solid var(--line)}
+#how .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,5vw,64px)}
+#how h2{font-size:clamp(26px,3vw,34px);margin-bottom:16px}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start}
+.steps b{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--panel);color:#fff;font:700 20px "Inter Tight",sans-serif}
+.steps li.warn b{background:var(--bad)}
+.feat{margin:0;padding-left:1.1em}
+.feat li{margin-bottom:8px}
+.note{color:var(--soft);font-size:14px;margin-top:18px}
+@media(max-width:760px){#how .wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="how" class="band">
+  <div class="wrap">
+    <div>
+      <h2>Install order matters</h2>
+      <ol class="steps">
+        <li><b>1</b><span>Send <strong>bank A</strong> to the Voyager with your SysEx tool, as for a normal firmware update.</span></li>
+        <li><b>2</b><span>Then <strong>bank C</strong>.</span></li>
+        <li><b>3</b><span>Then <strong>bank D</strong>. The main screen should read “(Prog ROM Ver. 4.0)”.</span></li>
+        <li class="warn"><b>!</b><span>Never send bank B. To go back to 3.6, send your original A, C and D files the same way.</span></li>
+      </ol>
+    </div>
+    <div>
+      <h2>What 4.0 adds</h2>
+      <ul class="feat">
+        <li><strong>Arpeggiator</strong> (Edit menu): Up, Down, Up&amp;Down, Random, Assign; 1–3 octaves; synced rates or free Speed; latch (or hold EDIT 2 s); Swing 0–100 %; Gate Off–100 %.</li>
+        <li><strong>Step Sequencer</strong>: 16 steps with rests (MASTER) and ties (EDIT), chord steps in paraphonic modes, key transposes, own rate, sync, latch, Swing and Gate. Not saved at power-off.</li>
+        <li><strong>MIDI note out</strong> for arpeggiator and sequencer notes, on the Voyager’s MIDI out channel.</li>
+        <li><strong>MIDI control</strong> of the new settings on CC 89–113.</li>
+        <li><strong>Filter and Volume Envelope</strong> pages: Delay, Hold, Vel Amt, KB Track, Reset, Loop.</li>
+        <li><strong>Para 2 and Para 3</strong> keyboard modes, with the Oscillator Tune page and Beat Freq.</li>
+      </ul>
+      <p class="note">Unofficial modification, not from the instrument’s maker, and not yet fully tested on hardware. The page only accepts the exact OS 3.6 files and checks every byte it produces.</p>
+    </div>
+  </div>
+</section>
+
+<script type="application/json" id="pdata">__DATA__</script>
+<script>
+__CORE__
+</script>
+<script>
+{
+  const data = JSON.parse(document.getElementById('pdata').textContent);
+  const $ = id => document.getElementById(id);
+  const state = { A: null, C: null, D: null };   // {state, image, name}
+  let built = null;
+  const label = { original: 'Original 3.6 ✓', patched: 'Already 4.0', unknown: 'Not the 3.6 file', bad: 'Unreadable' };
+  const cls = { original: 'ok', patched: 'bad', unknown: 'bad', bad: 'bad' };
+
+  function lcd(lines) {
+    $('lcd').replaceChildren(...lines.map(l => {
+      const d = document.createElement('div');
+      const inv = l.startsWith('!');
+      d.textContent = (inv ? l.slice(1) : l).padEnd(21).slice(0, 21);
+      if (inv) d.className = 'inv';
+      return d;
+    }));
+  }
+
+  function draw() {
+    const cards = ['A', 'C', 'D'].map(b => {
+      const s = state[b];
+      const k = s ? s.state : 'wait';
+      return `<div class="bk"><h2><span>Bank ${b}</span><span style="color:var(--soft);font-weight:600">${b === 'A' ? '1st' : b === 'C' ? '2nd' : '3rd'}</span></h2>
+        <div class="st ${cls[k] || 'wait'}">${s ? label[k] : 'Missing'}</div><p data-n></p></div>`;
+    });
+    $('cards').innerHTML = cards.join('');
+    ['A', 'C', 'D'].forEach((b, i) => {
+      $('cards').children[i].querySelector('[data-n]').textContent = state[b] ? state[b].name : 'Waiting for the file';
+    });
+    const ready = ['A', 'C', 'D'].every(b => state[b] && state[b].state === 'original');
+    $('go').disabled = !ready || !!built;
+    const row = b => {
+      const s = state[b];
+      const t = !s ? 'waiting' : s.state === 'original' ? 'OS 3.6 ok' : s.state === 'patched' ? 'already 4.0' : 'wrong file';
+      return `Bank ${b}  ${t}`;
+    };
+    lcd(built
+      ? ['!   Voyager OS 4.0   ', 'Bank A  ready', 'Bank C  ready', 'Bank D  ready', '', 'Send 1 A, 2 C, 3 D', 'Never send bank B', '! (Prog ROM Ver. 4.0) ']
+      : ['!   OS 3.6 -> 4.0    ', row('A'), row('C'), row('D'), '',
+         ready ? 'All three found.' : 'Drop the 3.6 files', ready ? 'Press Build.' : 'A, C and D (.syx)', '! (Prog ROM Ver. 3.6) ']);
+  }
+
+  function msg(t, bad) { $('msg').textContent = t; $('msg').className = bad ? 'bad' : ''; }
+
+  async function take(fileList) {
+    built = null;
+    $('save').hidden = true; $('links').hidden = true; $('links').replaceChildren();
+    const notes = [];
+    for (const f of fileList) {
+      try {
+        const r = VP.identify(new Uint8Array(await f.arrayBuffer()), data);
+        if (r.bank === 'B') { notes.push(`${f.name}: bank B is not needed, skipped.`); continue; }
+        state[r.bank] = { state: r.state, image: r.image, name: f.name };
+        if (r.state === 'patched') notes.push(`${f.name} is already OS 4.0; use the original 3.6 file.`);
+        if (r.state === 'unknown') notes.push(`${f.name} is a bank ${r.bank} file but not the stock OS 3.6 one.`);
+      } catch (e) {
+        notes.push(`${f.name}: ${e.message}.`);
+      }
+    }
+    draw();
+    msg(notes.join(' ') || 'Bank B is not needed and never changed.', notes.length > 0);
+  }
+
+  $('files').addEventListener('change', e => { take([...e.target.files]); e.target.value = ''; });
+  const top = $('top');
+  for (const ev of ['dragenter', 'dragover']) top.addEventListener(ev, e => { e.preventDefault(); top.classList.add('over'); });
+  for (const ev of ['dragleave', 'drop']) top.addEventListener(ev, e => { e.preventDefault(); top.classList.remove('over'); });
+  top.addEventListener('drop', e => take([...e.dataTransfer.files]));
+  for (const ev of ['dragover', 'drop']) document.addEventListener(ev, e => e.preventDefault());
+
+  const names = { A: '1_bank_A_OS4.0.syx', C: '2_bank_C_OS4.0.syx', D: '3_bank_D_OS4.0.syx' };
+  const readme = 'Minimoog Voyager OS 4.0 (made from your OS 3.6 files)\r\n\r\nSend 1 (bank A), then 2 (bank C), then 3 (bank D).\r\nNever send bank B.\r\nTo go back, send your original OS 3.6 A, C and D files.\r\n';
+
+  $('go').addEventListener('click', async () => {
+    try {
+      const out = VP.build({ A: state.A.image, C: state.C.image, D: state.D.image }, data);
+      built = out;
+      draw();
+      const inClaude = !!(window.claude && window.claude.use);
+      if (inClaude) {
+        const dl = await window.claude.use('downloads');
+        if (dl) {
+          $('save').hidden = false;
+          msg('Built and checked. Save the zip, then unzip it for the three .syx files.');
+        } else {
+          msg('Built and checked, but saving is not available in this view. Open the page in claude.ai in a browser.', true);
+        }
+      } else {
+        const ls = $('links');
+        for (const b of ['A', 'C', 'D']) {
+          const a = document.createElement('a');
+          a.className = 'btn';
+          a.href = URL.createObjectURL(new Blob([out[b]], { type: 'application/octet-stream' }));
+          a.download = names[b];
+          a.textContent = names[b];
+          ls.append(a);
+        }
+        ls.hidden = false;
+        msg('Built and checked. Save all three files.');
+      }
+    } catch (e) {
+      msg(e.message, true);
+    }
+  });
+
+  $('save').addEventListener('click', async () => {
+    try {
+      const dl = await window.claude.use('downloads');
+      const z = VP.zip([
+        { name: names.A, data: built.A }, { name: names.C, data: built.C }, { name: names.D, data: built.D },
+        { name: 'INSTALL.txt', data: new TextEncoder().encode(readme) }]);
+      await dl.save({ filename: 'Voyager_OS_4.0.zip', data: new Blob([z]) });
+      msg('Saved. Unzip it, then send 1, 2, 3 in that order.');
+    } catch (e) {
+      msg(e && e.code === 'declined' ? 'Save cancelled.' : 'Could not save: ' + (e && (e.message || e.code)), true);
+    }
+  });
+
+  draw();
+}
+</script>
+</body>
+</html>
