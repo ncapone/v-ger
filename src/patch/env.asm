@@ -324,6 +324,10 @@ ep_o2:  LD A,(E_OWN)
         JR Z,ep_run
         LD A,C
         LD (E_OWN),A
+        LD A,(E_OUT)                    ; drop our gate for an envelope we no longer own,
+        AND C                           ; so a stale 'on' cannot come back when we own
+        LD (E_OUT),A                    ; it again with no key held
+        LD A,C
         AND 0x10
         LD IY,E_FST
         CALL Z,e_rst_state

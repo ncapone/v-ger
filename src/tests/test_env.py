@@ -358,4 +358,45 @@ r.m(0x8129, 0xEF); r.cpu.de = 0x8000; r.cpu.steps = 0; r.cpu.call(r.S['ks_4'])
 check('shift on the open page redraws the value', (r.m(VV), val(0)), (32, '1.25s' if False else val(0)))
 check('shown value matches the new Delay (index 32 = 2.00s)', val(0), '2.00s')
 
+# ---- a setting switched off mid-note and on again after key up must not reopen the gate
+def stuck(base, row):
+    e = Env(); e.poll()
+    e.r.m(base + ROW[row], 1); e.poll()          # setting on: the patch owns the gate
+    e.fw(0x30); e.poll(); e.tick(30)             # key down, about 0.3 s
+    e.r.m(base + ROW[row], 0); e.poll()          # setting off while the note is held
+    e.tick(5); e.fw(0); e.poll(); e.tick(50)     # key up, wait about 0.5 s
+    e.r.m(base + ROW[row], 1); e.poll()          # setting on again, no key held
+    seq = []
+    for _ in range(1000):
+        e.tick(); seq.append(e.gate())
+    return runs_of(seq)
+
+for base, name in ((VV, 'volume'), (F, 'filter')):
+    for row in ('RST', 'DLY', 'HLD', 'LP'):
+        check(f'{name} {row}: off mid-note, on again after release: gate stays closed',
+              stuck(base, row), [(0, 1000)])
+
+# ---- random settings, key presses and mid-note setting changes: no gate open > 3 ticks after key up
+import random
+def rand_run(seed):
+    rnd = random.Random(seed)
+    e = Env(); e.poll()
+    held, since_up, bad = False, 0, 0
+    for _ in range(400):
+        x = rnd.random()
+        if x < 0.06:
+            base = rnd.choice((F, VV)); row = rnd.choice(('DLY', 'HLD', 'RST', 'LP'))
+            v = 0 if rnd.random() < 0.5 else (1 if row in ('RST', 'LP') else rnd.randrange(1, 8))
+            e.r.m(base + ROW[row], v); e.poll()
+        elif x < 0.10:
+            held = not held; e.fw(0x30 if held else 0); e.poll(); since_up = 0
+        e.tick(); since_up += 1
+        loop = e.r.m(F + ROW['LP']) or e.r.m(VV + ROW['LP'])
+        if not held and since_up > 3 and e.gate() and not loop:
+            bad += 1
+    return bad
+
+bad = [s for s in range(60) if rand_run(s)]
+check('random settings / keys / mid-note changes: no gate left open after key up', bad, [])
+
 print('\n%d failures total' % len(fails))
