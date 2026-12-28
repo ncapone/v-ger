@@ -42,6 +42,7 @@ RAM_ORG, RAM_END, C_RAMCODE = 0x9A00, 0xA000, 0x2A00
 SVC_RAM, SVC_RAM_END, C_SVC = 0x9600, 0x98E0, 0x3D00   # EDIT hold, LED flash, envelope hooks
 D5_ORG, D5_END, D5_OFF = 0xF000, 0x10000, 0x5000        # envelope code: bank D page 5 (blank in Moog's image)
 D6_OFF = 0x6000                                          # arp + sequencer pages, MIDI: bank D page 6 (PAGE D6)
+D7_OFF = 0x7000                                          # recording, step Edit, arp patterns: bank D page 7 (PAGE D7)
 PARA_RAM, PARA_RAM_END, C_PARA = 0x9200, 0x95C0, 0x1C40  # paraphonic block (copied at boot)
 RAM2, RAM2_END, C_RAM2 = 0x8792, 0x9177, 0x2000          # firmware RAM code (copied at boot from C:2000)
 # CC handler table entries we take over (RAM 9077 + 2*CC): original handler expected there
@@ -71,7 +72,7 @@ def main(src_dir, out_dir):
     assert int.from_bytes(A0[0xD8:0xDB], 'big') == sum(C0) & 0xFFFFFF
     assert int.from_bytes(A0[0xDC:0xDF], 'big') == sum(banks['D']) & 0xFFFFFF
 
-    src = '\n'.join(open(os.path.join(HERE, f)).read() for f in ('arp.asm', 'env.asm', 'seq.asm', 'para.asm'))
+    src = '\n'.join(open(os.path.join(HERE, f)).read() for f in ('arp.asm', 'env.asm', 'seq.asm', 'd7.asm', 'para.asm'))
     asm, segs = assemble(src)
     errs = check_listing(asm)
     ncode = sum(1 for x in asm.listing if x[2] == 'code')
@@ -84,10 +85,10 @@ def main(src_dir, out_dir):
         assert not (t1 == t2 and o2 < e1), f'segments overlap: {t1}:{o1:04X}-{e1:04X} and {t2}:{o2:04X}-{e2:04X}'
     for (org, data), tag in zip(segs, asm.tags):
         end = org + len(data)
-        if tag == 'D6':
+        if tag in ('D6', 'D7'):
             assert D5_ORG <= org and end <= D5_END
-            off = D6_OFF + org - 0xF000
-            assert all(x == 0xFF for x in D0[off:off + len(data)]), 'bank D page 6 target not free'
+            off = (D6_OFF if tag == 'D6' else D7_OFF) + org - 0xF000
+            assert all(x == 0xFF for x in D0[off:off + len(data)]), f'bank D page {tag[1]} target not free'
             D[off:off + len(data)] = data
             continue
         assert tag is None, tag
@@ -161,6 +162,7 @@ def main(src_dir, out_dir):
     print(f"EDIT-hold block: 9600-{syms['svc_end'] - 1:04X}; envelope RAM hooks 9798-{syms['e_ram_end'] - 1:04X}")
     print(f"envelope code (bank D page 5): F000-{syms['env_end'] - 1:04X} ({syms['env_end'] - 0xF000} of 4096 bytes)")
     print(f"arp + sequencer pages, MIDI (bank D page 6): F000-{syms['d6_end'] - 1:04X} ({syms['d6_end'] - 0xF000} of 4096 bytes)")
+    print(f"recording, step Edit, arp patterns (bank D page 7): F000-{syms['d7_end'] - 1:04X} ({syms['d7_end'] - 0xF000} of 4096 bytes)")
 
     # boot-time checksums held in bank A (checked by the boot bank at power-on)
     A[0xD8:0xDB] = (sum(C) & 0xFFFFFF).to_bytes(3, 'big')

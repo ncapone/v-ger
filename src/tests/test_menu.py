@@ -56,7 +56,7 @@ r = Rig(); r.enter_arp_page()
 scr = r.screen()
 print('\n'.join(scr))
 check('title', scr[0][2:23].strip(), 'EDIT Arpeggiator')
-check('defaults shown (Rate row = BPM while not synced)', [scr[i][15:23].strip() for i in range(1, 8)],
+check('defaults shown (Rate row = BPM while not synced)', [scr[i][14:23].strip() for i in range(1, 8)],
       ['Off', 'Up', '1', '120 BPM', 'Off', 'Off', '50%'])
 check('labels', [scr[i][2:14].strip() for i in range(1, 8)],
       ['Arpeggiator', 'Mode', 'Octave', 'Rate', 'Tempo Sync', 'Latch', 'Swing'])
@@ -75,33 +75,43 @@ for _ in range(8):
     r.edit('t_cursor'); seen.append(r.m(0x81C4))
 check('cursor order', seen, [1, 2, 3, 4, 5, 6, 7, 0])
 r.m(0x81C4, 5); r.edit('t_plus')
-check('Latch +1 = On', (r.m(0x9907), r.screen()[6][15:23].strip()), (1, 'On'))
+check('Latch +1 = On', (r.m(0x9907), r.screen()[6][14:23].strip()), (1, 'On'))
 r.edit('t_minus')
-check('Latch -1 = Off', (r.m(0x9907), r.screen()[6][15:23].strip()), (0, 'Off'))
-# Mode +1 x5 clamps at Assign
+check('Latch -1 = Off', (r.m(0x9907), r.screen()[6][14:23].strip()), (0, 'Off'))
+# Mode +1 x9 clamps at Bounce (9 patterns), shown 8 wide
 r.m(0x81C4, 1)
-for _ in range(6):
-    r.edit('t_plus')
-check('mode clamps at Assign', r.m(V['MODE']), 4)
+names = []
+for _ in range(9):
+    r.edit('t_plus'); names.append(r.screen()[2][14:23].strip())
+check('mode clamps at Bounce', r.m(V['MODE']), 8)
+check('mode names', names, ['Down', 'Up&Down', 'Random', 'Assign', 'Converge', 'Diverge', 'Repeat', 'Bounce', 'Bounce'])
 r.m(0x81C4, 2)
+shown = []
 for _ in range(4):
+    r.edit('t_plus'); shown.append(r.screen()[3][14:23].strip())
+check('octave clamps at 3', (r.m(V['OCT']), shown), (2, ['2', '3', '3', '3']))
+shown = []
+for _ in range(5):
+    r.edit('t_minus'); shown.append(r.screen()[3][14:23].strip())
+check('octave down to -2 and stops', (r.m(V['OCT']), r.m(0x99D7), shown), (2, 1, ['2', '1', '-1', '-2', '-2']))
+for _ in range(2):
     r.edit('t_plus')
-check('octave clamps at 3', r.m(V['OCT']), 2)
+check('back to 1 (the default)', (r.m(V['OCT']), r.m(0x99D7), r.screen()[3][14:23].strip()), (0, 0, '1'))
 # Rate row while not synced: it is the Speed (rate stays Free)
 r.m(0x81C4, 3); r.edit('t_minus')
 check('Rate row without sync: -1 = Speed 119, rate stays Free', (r.m(V['SPEED']), r.m(V['RATE'])), (119, 7))
-check('Rate row shows 119 BPM', r.screen()[4][15:23].strip(), '119 BPM')
+check('Rate row shows 119 BPM', r.screen()[4][14:23].strip(), '119 BPM')
 r.edit('t_plus')
 # Sync on -> Rate becomes last synced (1/8) and the row shows the division
 r.m(0x81C4, 4); r.edit('t_plus')
 check('sync on', (r.m(V['SYNC']), r.m(V['RATE'])), (1, 3))
-check('Rate row shows 1/8 while synced', r.screen()[4][15:23].strip(), '1/8')
+check('Rate row shows 1/8 while synced', r.screen()[4][14:23].strip(), '1/8')
 r.m(0x81C4, 3); r.edit('t_plus'); r.edit('t_plus')
 check('rate 1/8 -> 1/32, Speed untouched', (r.m(V['RATE']), r.m(V['SPEED'])), (5, 120))
-check('Rate row shows 1/32', r.screen()[4][15:23].strip(), '1/32')
+check('Rate row shows 1/32', r.screen()[4][14:23].strip(), '1/32')
 r.m(0x81C4, 4); r.edit('t_minus')
 check('sync off -> Free, last rate kept', (r.m(V['SYNC']), r.m(V['RATE']), r.m(V['LASTRATE'])), (0, 7, 5))
-check('Rate row back to BPM, no leftover characters', r.screen()[4][15:23].strip(), '120 BPM')
+check('Rate row back to BPM, no leftover characters', r.screen()[4][14:23].strip(), '120 BPM')
 r.edit('t_plus')
 check('sync on again restores 1/32', r.m(V['RATE']), 5)
 r.edit('t_minus')
@@ -163,7 +173,7 @@ for i in range(6):
     r.prt1_irq(); main_loop(r)
 check('internal clock ticks drive Free steps (6 per step)', (p0, r.pitch()), (60, 64))
 r.enter_arp_page()
-check('Rate row shows the Master BPM', r.screen()[4][15:18], '100')
+check('Rate row shows the Master BPM', r.screen()[4][14:17], '100')
 
 # ---- Without the arp, the PRT1 ISR runs the original internal-clock code
 r = Rig()

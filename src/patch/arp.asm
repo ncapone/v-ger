@@ -12,7 +12,8 @@
 ;    9900-99FF  (RAM)              variables, cleared at boot
 ;    9180-91FF  (RAM)              sequencer steps and settings
 ;    bank D page 5 (CBR 14)        envelope pages + engine, Oscillator Tune page
-;    bank D page 6 (CBR 15)        arpeggiator + sequencer pages, MIDI out
+;    bank D page 6 (CBR 15)        arpeggiator + sequencer pages, playback, MIDI out
+;    bank D page 7 (CBR 16)        sequencer recording + step Edit, new arp patterns
 ;    C:0864                        Edit menu name table (relocated)
 ;    A:7DEB                        "4.0" in the main-screen version string
 ; =====================================================================
@@ -62,12 +63,15 @@ ARP_ITEM        EQU 24          ; Edit item index of the arpeggiator
 SEQ_ITEM        EQU 25          ; Edit item index of the step sequencer
 N_ITEMS         EQU 29          ; 24 stock + Arpeggiator + Step Sequencer + Filter / Volume Envelope
 CBR_D6          EQU 15          ; bank D page 6 at F000: arp + sequencer pages, MIDI out
+CBR_D7          EQU 16          ; bank D page 7 at F000: recording, step Edit, arp patterns
 
 ; ---------------- arp variables (RAM) --------------------------------
 V_BASE          EQU 0x9900
 V_ON            EQU 0x9900      ; 0/1
-V_MODE          EQU 0x9901      ; 0 Up,1 Down,2 Up&Down,3 Random,4 Assign
+V_MODE          EQU 0x9901      ; 0 Up,1 Down,2 Up&Down,3 Random,4 Assign,
+                                ; 5 Converge,6 Diverge,7 Repeat,8 Bounce (bank D page 7)
 V_OCT           EQU 0x9902      ; 0..2  (1..3 octaves)
+V_ODN           EQU 0x99D7      ; 1 = the octaves go down: Octave -1 / -2 (V_OCT 1 / 2)
 V_RATE          EQU 0x9903      ; 0..6 = 1/1..1/64, 7 = Free
 V_SPEED         EQU 0x9904      ; 20..240 BPM (own clock)
 V_SYNC          EQU 0x9905      ; 0 off, 1 on (MIDI clock)
@@ -101,6 +105,12 @@ V_RCNT          EQU 0x98EA      ; MIDI sync: 3.9 kHz timer ticks since the last 
 V_NREAL         EQU 0x98EC      ; ... per F8, measured (0 = not known yet)
 V_DUET          EQU 0x98EE      ; ... count at which the next in-between event falls (0 = none)
 V_DUEE          EQU 0x99A5      ; ... subticks from V_POS to that event (0 = no event pending)
+; ratchets (sequencer): a step split into equal sub-steps, each with its own gate.
+; 98D8-98DF: tail of the service block, copied as zeros at boot (para.asm)
+V_RSUB          EQU 0x98D8      ; sub-step length (subticks)
+V_RLAST         EQU 0x98DA      ; last sub-step length (takes the rounding)
+V_RATN          EQU 0x98DC      ; sub-steps still to come in this step
+V_REPT          EQU 0x98DD      ; 1 = the step that just started is a repeat (sub-step)
 V_CNT           EQU 0x9915      ; notes in V_SORTED
 V_OCNT          EQU 0x9916      ; notes in V_ORDER
 V_MAGIC         EQU 0x9917      ; 0xA5 once initialised
@@ -224,6 +234,7 @@ a_init:
         LD A,0xA5
         LD (V_MAGIC),A
         CALL cal_init                   ; paraphonic tuning: keep or set defaults
+        CALL w_boot                     ; wave locks: keep or clear
         POP HL
         POP DE
         POP BC
@@ -337,6 +348,61 @@ cc_poll:
         POP HL
         RET
 
+; ---------------------------------------------------------------------
+; Wave lock (para.asm: W_LOCK): every voltage write passes here first
+; (A:55E5 -> dac_hook -> w_hook), then the paraphonic / envelope hooks.
+; ---------------------------------------------------------------------
+w_hook: LD A,(W_LOCK)
+        OR A
+        CALL NZ,w_dac
+        JP p_dac
+; w_dac: A = W_LOCK, D = group, B = position, HL = value: a locked oscillator's
+; WAVE goes out as Saw / Square. Keeps BC, DE.
+w_dac:  PUSH BC
+        LD C,A
+        LD A,D
+        CP 0x08
+        JR Z,wd_g8
+        CP 0x04
+        JR NZ,wd_x
+        LD A,B
+        SUB 6                           ; position 6 Osc 1, 7 Osc 2
+        JR C,wd_x
+        JR Z,wd_have
+        RRC C
+        RRC C
+        JR wd_have
+wd_g8:  LD A,B                          ; group 08 position 0: Osc 3
+        OR A
+        JR NZ,wd_x
+        RRC C
+        RRC C
+        RRC C
+        RRC C
+wd_have:
+        LD A,C
+        AND 3
+        JR Z,wd_x
+        LD HL,W_SAW
+        DEC A
+        JR Z,wd_x
+        LD HL,W_SQR
+wd_x:   POP BC
+        RET
+
+
+; w_boot: keep the wave locks if their check byte agrees, else Knob for all
+w_boot: LD A,(W_LOCKN)
+        CPL
+        LD HL,W_LOCK
+        CP (HL)
+        RET Z
+        XOR A
+        LD (HL),A
+        CPL
+        LD (W_LOCKN),A
+        RET
+
 a_end:
         ASSERT a_end <= 0x7DC8                   ; 7DC9 = version string
 
@@ -418,6 +484,7 @@ an_nostep:
 arp_stop:
         XOR A
         LD (V_RUN),A
+        LD (V_RATN),A
         LD (V_FLAGS),A
         LD (S_HOLD),A
         CALL scan_reset
@@ -680,6 +747,8 @@ ds_mul: ADD A,D
         DJNZ ds_mul
         LD E,A                          ; E = L = n * octaves (<= 48)
         LD A,(V_MODE)
+        CP 5
+        JP NC,ds_ext                    ; Converge / Diverge / Repeat / Bounce
         CP 3
         JR Z,ds_rand
         CP 2
@@ -748,10 +817,28 @@ ds_list:
 ds_oct: ADD A,12
 ds_oct_chk:
         DJNZ ds_oct
+ds_dn:  LD C,A                          ; Octave -1 / -2: the whole range one / two
+        LD A,(V_ODN)                    ; octaves lower (not below note 0)
+        OR A
+        LD A,C
+        JR Z,ds_top
+        LD A,(V_OCT)
+        LD B,A
+        INC B
+        LD A,C
+        JR ds_dc
+ds_dl:  SUB 12
+        JR NC,ds_dc
+        ADD A,12
+ds_dc:  DJNZ ds_dl
 ds_top: CP TOP_NOTE+1
         JP C,play_m
         SUB 12
         JR ds_top
+ds_ext: LD HL,arp_pat                   ; bank D page 7: note -> M_ARG
+        CALL call_d7
+        LD A,(M_ARG)
+        JR ds_dn
 
 ; play: A = note number (0..127)
 play:
@@ -824,6 +911,7 @@ pat_start:
         LD (V_TPOS),A
         LD (V_SKIP),A
         LD (V_DUEE),A
+        LD (V_RATN),A
         INC A
         LD (V_PAIR),A                   ; nx_step flips it to the on-beat
         CALL nx_step
@@ -835,6 +923,9 @@ pat_start:
 ; nx_step: a step starts now (interrupt context or interrupts off)
 nx_step:
         PUSH HL
+        LD A,(V_RATN)                   ; a ratchet sub-step of the same step?
+        OR A
+        JR NZ,nx_rat
         LD A,(V_PAIR)
         XOR 1
         LD (V_PAIR),A
@@ -855,12 +946,22 @@ nx_nz:  LD A,(V_PAIR)                   ; gate-off point (Gate % of this step)
         LD HL,(V_GOFFB)
 nx_g:   LD (V_GOFF),HL
         XOR A
+nx_rp:  LD (V_REPT),A
+        XOR A
         LD (V_GDONE),A
         LD HL,V_FLAGS
         SET 0,(HL)
         SET 7,(IX-0x68)
         POP HL
         RET
+nx_rat: DEC A                           ; same pair position, sub-step length,
+        LD (V_RATN),A                   ; the gate-off point seq_step worked out
+        LD HL,(V_RSUB)
+        JR NZ,nx_rs
+        LD HL,(V_RLAST)
+nx_rs:  LD (V_SLEN),HL
+        LD A,1
+        JR nx_rp
 
 ; adv: move on A subticks (interrupt context; keeps all but AF)
 adv:    PUSH HL
@@ -1082,32 +1183,10 @@ bpm_word:
         RET
 
 
-; div_hl_c: A = HL / C  (quotient < 256, C >= 1)
-div_hl_c:
-        PUSH BC
-        LD B,16
-        XOR A
-dv_lp2: ADD HL,HL
-        RLA
-        JR C,dv_sub
-        CP C
-        JR C,dv_skip
-dv_sub: SUB C
-        INC L
-dv_skip:
-        DJNZ dv_lp2
-        LD A,L
-        POP BC
-        RET
-
-; page_active: NZ if the arpeggiator Edit page is on screen
-page_active:
-        LD A,ARP_ITEM
-        JR pg_is
 ; seq_page: NZ if the Step Sequencer Edit page is on screen
 seq_page:
         LD A,SEQ_ITEM
-pg_is:  BIT 1,(IX-0x57)                 ; Edit LED: 0 = Edit mode
+        BIT 1,(IX-0x57)                 ; Edit LED: 0 = Edit mode
         JR NZ,pa_no
         BIT 1,(IX-0x69)                 ; inside an item
         JR Z,pa_no
@@ -1177,13 +1256,10 @@ g_gate: LD A,(S_ACT)
         RET
 
 ; an_pre: sequencer recording (Rec, page on screen), then A/flags = eng_on
-an_pre: LD A,(S_MODE)
-        DEC A
-        JR NZ,ap_e
-        CALL seq_page
+an_pre: CALL b_rec                      ; Rec / Edit with the page on screen
         JR Z,ap_e
         LD HL,seq_rec
-        CALL call_d6
+        CALL call_d7
 ap_e:   CALL eng_on
         OR A
         RET
@@ -1242,24 +1318,32 @@ tx_keys:
 b_edit: CALL b_rec
         JP Z,0x2CAC
         LD HL,sq_tie
-        JP call_d6
+        JP call_d7
 b_master:
         CALL b_rec
         JP Z,0x3250
         LD HL,sq_rest
-        JP call_d6
+        JP call_d7
+; b_rec: NZ if the sequencer page is on screen in Rec (1) or Edit (3)
 b_rec:  LD A,(S_MODE)
+        AND 0xFD
         DEC A
         JP Z,seq_page
         XOR A
         RET
 
-; call_d6: CALL (HL) with bank D page 6 in the F000 window
+; call_d6 / call_d7: CALL (HL) with bank D page 6 / 7 in the F000 window
 call_d6:
         PUSH IY
         IN0 A,(0x38)
         PUSH AF
         LD A,CBR_D6
+        JP cd_go
+call_d7:
+        PUSH IY
+        IN0 A,(0x38)
+        PUSH AF
+        LD A,CBR_D7
         JP cd_go
 
 ram_end:
@@ -1326,7 +1410,8 @@ cc_ram_end:
 
 
 ; =====================================================================
-;  EDIT hold = Latch on/off, EDIT LED flashes while latched
+;  EDIT hold = Latch on/off (arpeggiator, or the sequencer while it plays),
+;  EDIT LED flashes while latched
 ;  RAM block 9600-97FF, copied from C:3D00 at boot.
 ;
 ;  Time base: every PRT1 interrupt adds its reload value (counts at 1.5 MHz)
@@ -1434,6 +1519,8 @@ sp_e:   OR (HL)
         OR (HL)
         LD C,A                          ; C = envelope engine needed
         LD A,(V_ON)
+        LD HL,S_ACT
+        OR (HL)
         OR C
         JR NZ,sp_need
         LD A,(V_OWN)                    ; nobody: free PRT1
@@ -1453,10 +1540,11 @@ sp_env: LD A,C
         LD HL,env_poll
         CALL call_d
         POP DE
-sp_arp: LD A,(V_ON)
-        OR A
+sp_arp: LD A,(V_ON)                     ; arpeggiator on or sequencer playing
+        LD HL,S_ACT
+        OR (HL)
         JR NZ,sp_hold
-        XOR A                           ; arp off: no EDIT hold, no flashing
+        XOR A                           ; neither: no EDIT hold, no flashing
         LD (V_HSTATE),A
         JR sp_ledoff
 sp_hold:
@@ -1481,12 +1569,19 @@ sp_held:
         JR C,sp_led
         LD A,2
         LD (V_HSTATE),A
-        CALL latch_toggle
+        PUSH DE
+        LD HL,hold_latch                ; bank D page 6
+        CALL call_d6
+        POP DE
         JR sp_led
 sp_up:  XOR A
         LD (V_HSTATE),A
-sp_led: LD A,(V_LATCH)
+sp_led: LD A,(S_ACT)                    ; the latch of whichever is playing
         OR A
+        LD A,(S_LATCH)
+        JR NZ,sp_l2
+        LD A,(V_LATCH)
+sp_l2:  OR A
         JR Z,sp_ledoff
         LD A,(V_LEDOVR)
         OR A
@@ -1527,17 +1622,5 @@ sp_x:   LD (LFO_NEW),DE                 ; the LFO Rate store this hook replaced
         POP AF
         RET
 
-latch_toggle:
-        LD A,(V_LATCH)
-        XOR 1
-        LD (V_LATCH),A
-        CALL scan_reset                 ; same as changing Latch on the page
-        SET 7,(IX-0x68)
-        CALL page_active
-        RET Z
-        PUSH DE
-        CALL draw_all
-        POP DE
-        RET
 svc_end:
         ASSERT svc_end <= CC_PEND           ; MIDI-control RAM follows

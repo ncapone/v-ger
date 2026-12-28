@@ -54,15 +54,15 @@ scr = rows(r)
 print('\n'.join(r.screen()))
 check('cursor on Gate: rows show fields 1-7', [scr[i][:12].strip() for i in range(1, 8)],
       ['Mode', 'Octave', 'Rate', 'Tempo Sync', 'Latch', 'Swing', 'Gate'])
-check('Gate default 50%', scr[7][13:].strip(), '50%')
+check('Gate default 50%', scr[7][12:].strip(), '50%')
 for _ in range(60):
     r.edit('t_minus')
-check('Gate 0 shows Off', (r.m(V_GATE), rows(r)[7][13:].strip()), (0, 'Off'))
+check('Gate 0 shows Off', (r.m(V_GATE), rows(r)[7][12:].strip()), (0, 'Off'))
 r.edit('t_plus')
-check('Gate 1%', rows(r)[7][13:].strip(), '1%')
+check('Gate 1%', rows(r)[7][12:].strip(), '1%')
 for _ in range(120):
     r.edit('t_plus')
-check('Gate clamps at 100%', (r.m(V_GATE), rows(r)[7][13:].strip()), (100, '100%'))
+check('Gate clamps at 100%', (r.m(V_GATE), rows(r)[7][12:].strip()), (100, '100%'))
 
 
 # ===================================================================
@@ -168,9 +168,11 @@ scr = rows(r)
 print('\n'.join(r.screen()))
 check('sequencer cursor on Gate: rows 1-6 show all 6 fields', [scr[i][:12].strip() for i in range(1, 7)],
       ['Mode', 'Rate', 'Tempo Sync', 'Latch', 'Swing', 'Gate'])
-check('sequencer Gate 50%, status still on row 7', (scr[6][13:].strip(), scr[7].strip().startswith('Steps')), ('50%', True))
+check('sequencer Gate 50%, status still on row 7', (scr[6][12:].strip(), scr[7].strip().startswith('Steps')), ('50%', True))
 r.edit('t_cursor')
-check('cursor Gate -> Mode', (r.m(0x81C4), rows(r)[1][:12].strip()), (0, 'Mode'))
+check('cursor Gate -> Direction (page scrolls)', (r.m(0x81C4), rows(r)[6][:12].strip()), (6, 'Direction'))
+r.edit('t_cursor'); r.edit('t_cursor')
+check('cursor Length -> Mode', (r.m(0x81C4), rows(r)[1][:12].strip()), (0, 'Mode'))
 
 r.m(0x81C4, 0); r.edit('t_plus')                # Rec
 for n in (60, 62, 64, 65):

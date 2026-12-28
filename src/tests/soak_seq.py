@@ -16,7 +16,7 @@ for seed in range(int(os.environ.get('SEEDS', '6'))):
         elif a < 0.32:
             s.keys([])
         elif a < 0.40:
-            s.page(); tgt = rnd.randrange(3)
+            s.page(); tgt = rnd.randrange(4)              # Off / Rec / Play / Edit
             for _k in range(4):
                 if r.m(S_MODE) == tgt: break
                 s.field(0); (s.plus if r.m(S_MODE) < tgt else s.minus)()
@@ -26,8 +26,8 @@ for seed in range(int(os.environ.get('SEEDS', '6'))):
             s.edit_btn()
         elif a < 0.50:
             s.master_btn()
-        elif a < 0.55:
-            s.field(rnd.randrange(5)); (s.plus if rnd.random() < .5 else s.minus)()
+        elif a < 0.55:                          # any page field (Edit: Step / Ratchet)
+            s.field(rnd.randrange(8 if r.m(S_MODE) != 3 else 3)); (s.plus if rnd.random() < .5 else s.minus)()
         elif a < 0.60:
             pg = rnd.choice([24, 25, 0])
             if pg == 0:
@@ -52,6 +52,12 @@ for seed in range(int(os.environ.get('SEEDS', '6'))):
             r.m(0x91FF, rnd.choice([0, 25, 50, 75, 100]))
             r.m(0x99CC, rnd.choice([0, 1, 30, 50, 99, 100]))      # arp Gate
             r.m(0x99CD, rnd.choice([0, 25, 50, 100]))            # sequencer Gate
+            r.m(0x99B6, rnd.randrange(4))                        # Direction
+            r.m(0x99BF, rnd.randrange(0, 17))                    # Length (past the end = all)
+            for i in range(16):                                  # ratchets
+                f = r.m(0x9183 + 4 * i)
+                if f & 3 and rnd.random() < 0.3:
+                    r.m(0x9183 + 4 * i, (f & 0xF3) | (rnd.randrange(4) << 2))
             if rnd.random() < 0.3:
                 r.m(0x9905, rnd.randrange(2)); r.m(0x91C2, rnd.randrange(2))
             r.cpu.steps = 0; r.cpu.call(r.S['clock_config'])
@@ -60,7 +66,7 @@ for seed in range(int(os.environ.get('SEEDS', '6'))):
                 r.prt1_irq(); r.midi_rt(0xF8); s.loop()
         if r.cpu.sp != sp0:
             bad.append((seed, step, 'stack')); break
-        if r.m(0x99FC) > 3 or r.m(S_LEN) > 16 or r.m(S_MODE) > 2:
+        if r.m(0x99FC) > 3 or r.m(S_LEN) > 16 or r.m(S_MODE) > 3 or r.m(0x98DC) > 3:
             bad.append((seed, step, 'range')); break
         if r.m(S_ACT) and r.m(V_ON):
             bad.append((seed, step, 'arp and seq both on')); break

@@ -51,6 +51,16 @@ CH_OCT_GRP      EQU 0x01        ; plain DAC routine A:5520: E = group, B = 0x80+
 CH_OCT2         EQU 0x85        ; parameter 800C (Osc 2 Octave)
 CH_OCT3         EQU 0x86        ; parameter 800E (Osc 3 Octave)
 
+; Wave lock (Oscillator Tune page): a locked oscillator's WAVE voltage is fixed at
+; the Saw (088) or Square (178) setting, whatever the knob or MOD1/MOD2 pot
+; mapping do. 2 bits per oscillator (Osc 1 = bits 0-1): 0 Knob, 1 Saw, 2 Square.
+; The WAVE knobs are parameters 802E / 8030 / 8032, sent as group 04 position
+; 6, group 04 position 7 and group 08 position 0 (voltage loop, A:53AC-53D0).
+W_LOCK          EQU 0x98FC      ; kept like the tuning
+W_LOCKN         EQU 0x98FB      ; its complement (else: Knob for all three)
+W_SAW           EQU 0x5880      ; WAVE 088 on the parameter display (high byte)
+W_SQR           EQU 0xB280      ; WAVE 178
+
 ; tuning (kept outside the cleared block; survives power-off only if RAM is battery-backed)
 CAL_MAGIC       EQU 0x98F0
 CAL_BASE        EQU 0x98F2      ; Osc2 unison, Osc2 +7, Osc3 unison, Osc3 +7 (words)
@@ -544,7 +554,9 @@ pon_no: XOR A
         RET
 
 p_oct_end:
-        ASSERT p_oct_end <= 0x98E0
+        ASSERT p_oct_end <= 0x98D8
+        ORG 0x98D8                      ; ratchet variables (arp.asm: V_RSUB..), zero at boot
+        DS 8,0
 
 ; =====================================================================
 ;  Bank D page 5 (F000 window, CBR 14): Oscillator Tune page + Beat Freq
@@ -822,23 +834,24 @@ t_beat:
 
 ; =====================================================================
 ;  Edit item "Oscillator Tune" (item 27)
-;  Rows: 1 Oscillator, 2 Point, 3 Coarse, 4 Fine, 5 Beat Freq, 6 hint, 7 help
-;  Fields (IX+0x34): 0 Oscillator, 1 Point, 2 Coarse, 3 Fine, 4 Beat Freq
+;  Fields (IX+0x34): 0 Oscillator, 1 Point, 2 Coarse, 3 Fine, 4 Beat Freq,
+;  5-7 Osc 1-3 Wave (Knob / Saw / Square). Rows 1-7 show 7 of them, scrolled
+;  so the cursor is visible.
 ; =====================================================================
 pt_enter:
         SET 0,(IX+0x2e)
         LD (IX+0x34),0
-        JR pt_draw
+        JP pt_draw
 pt_exit:
         JP FW_EDITLIST
 pt_cursor:
         LD A,(IX+0x34)
         INC A
-        CP 5
+        CP 8
         JR C,pc_ok
         XOR A
 pc_ok:  LD (IX+0x34),A
-        JR pt_draw
+        JP pt_draw
 pt_minus:
         LD B,0xFF
         JR pt_change
@@ -852,6 +865,7 @@ pt_change:
         JR Z,pg_pt
         CP 3
         JR Z,pg_beat
+        JR NC,pg_wave
         DEC A                           ; Z: coarse (high byte), else fine (low byte)
         PUSH AF
         CALL pt_ptr
@@ -889,6 +903,31 @@ pb_o:   LD A,(HL)
         JR Z,pg_done
         LD (HL),A
         JR pg_done
+pg_wave:                                ; Osc 1-3 Wave: Knob / Saw / Square
+        SUB 4
+        LD D,A                          ; D = oscillator 0..2
+        LD A,(W_LOCK)
+        CALL w_get
+        ADD A,B
+        CP 3
+        JR NC,pg_done
+        LD E,A                          ; E = new setting
+        LD A,D
+        ADD A,A
+        LD C,A                          ; C = bit position
+        LD A,3
+        CALL w_shl
+        CPL
+        LD HL,W_LOCK
+        AND (HL)
+        LD (HL),A
+        LD A,E
+        CALL w_shl
+        OR (HL)
+        LD (HL),A
+        CPL
+        LD (W_LOCKN),A
+        JR pg_done
 pg_osc: LD HL,C_OSC
         JR pg_01
 pg_pt:  LD HL,C_PT
@@ -903,51 +942,83 @@ pt_draw:
         LD HL,pt_s_title
         LD BC,0x0080
         RST FW_PRINTSTR
+        LD A,(IX+0x34)                  ; rows 1-7 show 7 of the 8 fields
+        SUB 6
+        JR NC,ptd_t
+        XOR A
+ptd_t:  LD E,A                          ; E = field, B = row
+        LD B,1
+ptd_lp: PUSH BC
+        PUSH DE
+        LD HL,pt_s_blank                ; clear the row (the page scrolls)
+        LD C,2
+        RST FW_PRINTSTR
+        POP DE
+        POP BC
+        PUSH BC
+        PUSH DE
         LD HL,pt_s_labels
-        LD BC,0x0102
+        LD A,E
+        CALL pt_str
+        LD C,2
         RST FW_PRINTSTR
-        LD BC,0x0202
-        RST FW_PRINTSTR
-        LD BC,0x0302
-        RST FW_PRINTSTR
-        LD BC,0x0402
-        RST FW_PRINTSTR
-        LD BC,0x0502
-        RST FW_PRINTSTR
-        LD BC,0x0602
-        RST FW_PRINTSTR
-        LD BC,0x0781
-        RST FW_PRINTSTR
+        POP DE
+        POP BC
+        PUSH BC
+        PUSH DE
+        LD C,0x50
+        CALL pt_val
+        POP DE
+        POP BC
+        INC E
+        INC B
+        LD A,B
+        CP 8
+        JR NZ,ptd_lp
+        RET
+
+; pt_str: HL -> entry A of a list of ^-terminated strings
+pt_str: OR A
+        RET Z
+ps_lp:  BIT 7,(HL)
+        INC HL
+        JR Z,ps_lp
+        DEC A
+        JR NZ,ps_lp
+        RET
+
+; pt_val: value of field E at row B, x C (inverse when it is the cursor field)
+pt_val: LD A,E
+        OR A
+        JR NZ,pv1
         LD A,(C_OSC)
         LD HL,pt_s_o2
         OR A
-        JR Z,pd1
+        JP Z,pt_hl
         LD HL,pt_s_o3
-pd1:    LD BC,0x0150
-        LD E,0
-        CALL pt_hl
+        JP pt_hl
+pv1:    DEC A
+        JR NZ,pv2
         LD A,(C_PT)
         LD HL,pt_s_uni
         OR A
-        JR Z,pd2
+        JR Z,pt_hl
         LD HL,pt_s_p7
-pd2:    LD BC,0x0250
-        LD E,1
-        CALL pt_hl
-        CALL pt_ptr
+        JR pt_hl
+pv2:    DEC A
+        JR NZ,pv3
+        CALL pt_ptr                     ; Coarse: high byte
         INC HL
         LD A,(HL)
-        DEC HL
-        PUSH HL
-        LD BC,0x0350
-        LD E,2
-        CALL pt_hl_num
-        POP HL
+        JR pt_hl_num
+pv3:    DEC A
+        JR NZ,pv4
+        CALL pt_ptr                     ; Fine: low byte
         LD A,(HL)
-        LD BC,0x0450
-        LD E,3
-        CALL pt_hl_num
-        ; beat: "+1.5Hz  "
+        JR pt_hl_num
+pv4:    DEC A
+        JR NZ,pv5
+        PUSH BC                         ; Beat Freq: "+1.5Hz  "
         LD HL,B_OSC2
         LD A,(C_OSC)
         OR A
@@ -978,9 +1049,15 @@ pd7:    ADD A,10+0x30
         LD (IY+6),0x20
         LD (IY+7),0xA0
         POP IY
+        POP BC
         LD HL,E_BUF
-        LD BC,0x0550
-        LD E,4
+        JR pt_hl
+pv5:    DEC A                           ; Osc 1-3 Wave
+        LD D,A
+        LD A,(W_LOCK)
+        CALL w_get
+        LD HL,pt_s_waves
+        CALL pt_str
 pt_hl:  LD A,(IX+0x34)
         CP E
         JR NZ,ph_n
@@ -1002,12 +1079,36 @@ pt_s_labels: DB "Oscillator"^
              DB "Coarse"^
              DB "Fine"^
              DB "Beat Freq"^
-             DB "Tune to Osc 1"^
-             DB "(Cursor, -1/+1 edit)"^
+             DB "Osc 1 Wave"^
+             DB "Osc 2 Wave"^
+             DB "Osc 3 Wave"^
+pt_s_waves:  DB "Knob   "^
+             DB "Saw    "^
+             DB "Square "^
+pt_s_blank:  DB "                    "^
 pt_s_o2:     DB "Osc 2  "^
 pt_s_o3:     DB "Osc 3  "^
 pt_s_uni:    DB "Unison "^
 pt_s_p7:     DB "+7 semi"^
+
+; w_get: A = W_LOCK, D = oscillator 0..2 -> A = its setting (0 Knob, 1 Saw, 2 Square)
+w_get:  PUSH BC
+        LD B,D
+        INC B
+        JR wg_c
+wg_lp:  RRCA
+        RRCA
+wg_c:   DJNZ wg_lp
+        AND 3
+        POP BC
+        RET
+; w_shl: A << C (uses B)
+w_shl:  LD B,C
+        INC B
+        JR ws_c
+ws_lp:  ADD A,A
+ws_c:   DJNZ ws_lp
+        RET
 para_d_end:
         ASSERT para_d_end <= 0x10000
 

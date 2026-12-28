@@ -5,7 +5,7 @@ region is live and falls through into it."""
 import re, sys, os
 HERE = os.path.dirname(os.path.abspath(__file__))
 P = os.path.join(HERE, '..', 'patch')
-files = ['arp.asm', 'env.asm', 'seq.asm', 'para.asm']
+files = ['arp.asm', 'env.asm', 'seq.asm', 'd7.asm', 'para.asm']
 build = open(os.path.join(P, 'build.py')).read()
 ident = re.compile(r'\b[A-Za-z_][A-Za-z0-9_]*\b')
 regions = []          # dicts: name, refs, falls, file, line

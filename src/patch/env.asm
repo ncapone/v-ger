@@ -197,7 +197,7 @@ e_write:
         RET
 
 dac_hook:
-        JP p_dac                        ; paraphonic / tune-test builds go through their hook first
+        JP w_hook                       ; wave lock, then the paraphonic hook (bank A)
 e_dac:  CALL e_look
         XOR A
         OUT (0x86),A
@@ -1096,7 +1096,7 @@ ef_s2:  ADD HL,DE
         INC IY
         POP HL
         LD C,10
-        CALL div_hl_c
+        CALL e_div
         CALL ef_2dig
         LD (IY+0),0x73
         INC IY
@@ -1265,5 +1265,22 @@ s_elabels: DB "Delay"^
            DB "Loop"^
 s_eoff:    DB "Off     "^
 s_eon:     DB "On      "^
+; e_div: A = HL / C (quotient in HL, its low byte in A), C >= 1
+e_div:
+        PUSH BC
+        LD B,16
+        XOR A
+eqd_lp: ADD HL,HL
+        RLA
+        JR C,eqd_sub
+        CP C
+        JR C,eqd_skp
+eqd_sub: SUB C
+        INC L
+eqd_skp: DJNZ eqd_lp
+        LD A,L
+        POP BC
+        RET
+
 env_end:
         ASSERT env_end <= 0x10000

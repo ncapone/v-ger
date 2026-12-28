@@ -68,10 +68,22 @@ class Rig:
         row, x = cpu.b & 7, cpu.c & 0x7F
         self.lcd[(row, x)] = (s, bool(cpu.c & 0x80))
         self.printlog.append((row, x, s, bool(cpu.c & 0x80)))
+        # leave the registers as the firmware routine (24E5) does: B = 0 (DJNZ),
+        # C past the text, D = 0 / FF (inverse mask), E = the CBR it restored, A clobbered
+        inv = cpu.c & 0x80
+        cpu.b = 0
+        cpu.c = (cpu.c + 6 * len(s)) & 0xFF
+        cpu.d = 0xFF if inv else 0
+        cpu.e = cpu.cbr
+        cpu.a = 0x5A
 
     def _printnum(self, cpu):
         self.lcd[(cpu.b & 7, cpu.c & 0x7F)] = (str(cpu.a).ljust(4), bool(cpu.c & 0x80))
         self.printlog.append((cpu.b & 7, cpu.c & 0x7F, str(cpu.a), bool(cpu.c & 0x80)))
+        inv = cpu.c & 0x80                      # ends in 24E5: same register effects
+        cpu.b, cpu.c = 0, (cpu.c + 24) & 0xFF
+        cpu.d, cpu.e, cpu.a = (0xFF if inv else 0), cpu.cbr, 0x5A
+        cpu.hl = 0x8153
 
     def screen(self):
         rows = {}

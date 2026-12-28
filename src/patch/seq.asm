@@ -7,7 +7,9 @@
 ;  bank A free space and the RAM engine to make room.
 ;
 ;  Sequencer: up to 16 steps, each 1-3 notes (3 = paraphonic chord), a rest,
-;  or a note tied to the step before it. Played by the arp engine (clock,
+;  or a note tied to the step before it; a step can ratchet (2-4 strikes in its
+;  time). Direction Forward / Reverse / Ping-pong / Random over the first Length
+;  steps. Recording and step Edit live in bank D page 7 (d7.asm). Played by the arp engine (clock,
 ;  rate, gate) with its own Rate / Speed / Tempo Sync / Latch. The newest
 ;  held key transposes: the first recorded note lands on it. Not saved:
 ;  cleared at power-on.
@@ -23,7 +25,7 @@ MIDI_CH         EQU 0x8148      ; MIDI out channel (0-15)
 
 ; runtime flags inside the block cleared at boot (9900-99FF)
 S_ACT           EQU 0x99F8      ; 1 = sequencer Play owns the engine
-S_MODE          EQU 0x99F9      ; 0 Off, 1 Rec, 2 Play
+S_MODE          EQU 0x99F9      ; 0 Off, 1 Rec, 2 Play, 3 Edit
 S_HOLD          EQU 0x99FA      ; 1 = keep this step's gate up (next step tied)
 S_INIT          EQU 0x99FB      ; 0 until the sequencer data below is set up
 M_CNT           EQU 0x99FC      ; MIDI notes on (sent by arp / sequencer)
@@ -31,7 +33,8 @@ M_LIST          EQU 0x99FD      ; ... up to 3
 M_OLD           EQU 0x991A      ; scratch: notes on before a tied step (3)
 M_OCNT          EQU 0x991D
 ; sequencer data 9180-91FF (free RAM after the firmware's RAM code; set up on first use)
-SQ_STEPS        EQU 0x9180      ; 16 x (note1, note2, note3, flags: bits 0-1 notes (0 = rest), bit 7 tie)
+SQ_STEPS        EQU 0x9180      ; 16 x (note1, note2, note3, flags: bits 0-1 notes (0 = rest),
+                                ; bits 2-3 ratchet (strikes - 1), bit 7 tie)
 S_RATE          EQU 0x91C0      ; same order as V_RATE..V_LATCH
 S_SPEED         EQU 0x91C1
 S_SYNC          EQU 0x91C2
@@ -57,6 +60,13 @@ S_HELD          EQU 0x91FE      ; any key held
 S_SW            EQU 0x91FF      ; sequencer Swing 0..100 % (50 = straight)
 S_GATE          EQU 0x99CD      ; sequencer Gate: 0 = Off, 1..100 %
 CC_DIRTY        EQU 0x99CF      ; cc_run: something changed (redraw)
+; spare bytes of the 9900 block (cleared at boot; 0 = the defaults)
+S_DIR           EQU 0x99B6      ; Direction: 0 Forward, 1 Reverse, 2 Ping-pong, 3 Random
+S_PLEN          EQU 0x99BF      ; Length: steps played (0 = all recorded)
+S_RNX           EQU 0x99C0      ; Random: the step chosen to play next
+S_ESTEP         EQU 0x99D6      ; Edit: selected step
+S_HNX           EQU 0x98DE      ; tie to the next step, for the last ratchet strike (zero at boot)
+S_TN            EQU 0x98DF      ; notes in S_T (ratchet strikes play them again)
 
         PAGE D6
         ORG 0xF000
@@ -150,11 +160,14 @@ co_set: LD HL,V_ON
         JP ch_done
 ch_mode:
         LD HL,V_MODE
-        LD C,4
+        LD C,8
         JR ch_clamp
-ch_oct: LD HL,V_OCT
-        LD C,2
-        JR ch_clamp
+ch_oct: CALL oct_idx                    ; -2 -1 1 2 3
+        ADD A,B
+        CP 5
+        JR NC,ch_done
+        CALL oct_set
+        JR ch_done
 ch_rate:
         LD A,(V_SYNC)
         OR A
@@ -223,7 +236,7 @@ ca_ok:  LD (HL),A
 
 ; ---------------------------------------------------------------------
 ; Drawing. Row 0 title; rows 1..7 show 7 of the 8 fields, scrolled so the
-; cursor is visible. Labels x=2 (12 wide), values x=80.
+; cursor is visible. Labels x=2 (12 wide), values x=74 (up to 8 wide).
 ; ---------------------------------------------------------------------
 ; a_top: A = first field shown (the 7 rows end at the cursor once it is past row 7)
 a_top:  LD A,(IX+0x34)
@@ -271,7 +284,7 @@ dl_go:  LD C,2
 
 ; draw_value: E = field 0..7, B = row
 draw_value:
-        LD C,80
+        LD C,74
         LD A,(IX+0x34)
         CP E
         JR NZ,dvv_n
@@ -286,10 +299,10 @@ dv1:    DEC A
         JR NZ,dv2
         LD A,(V_MODE)
         LD HL,s_modes
-        JR dv_str
+        JR dv_str8
 dv2:    DEC A
         JR NZ,dv3
-        LD A,(V_OCT)
+        CALL oct_idx
         LD HL,s_octs
         JR dv_str
 dv3:    DEC A
@@ -317,12 +330,13 @@ dv5:    LD A,E                          ; 4 Tempo Sync, 5 Latch, 6 Swing, 7 Gate
         LD A,(V_GATE)
         JP gt_print
 dv5s:   LD HL,s_offon
-; dv_str: print 7-char entry A of table HL
-dv_str: LD D,A
+; dv_str / dv_str8: print 7- / 8-char entry A of table HL (uses D, E)
+dv_str: LD E,7
+dv_w:   LD D,A
         OR A
         JR Z,ds_go
         LD A,L
-ds_adv: ADD A,7
+ds_adv: ADD A,E
         JR NC,ds_nc
         INC H
 ds_nc:  DEC D
@@ -330,6 +344,9 @@ ds_nc:  DEC D
         LD L,A
 ds_go:  RST FW_PRINTSTR
         RET
+dv_str8:
+        LD E,8
+        JR dv_w
 
 
 ; ---- Arpeggiator page strings (also used by the sequencer page)
@@ -344,12 +361,18 @@ s_labels: DB "Arpeggiator "^             ; 12 wide: the rows scroll
           DB "Gate        "^
 s_offon:  DB "Off    "^
           DB "On     "^
-s_modes:  DB "Up     "^
-          DB "Down   "^
-          DB "Up&Down"^
-          DB "Random "^
-          DB "Assign "^
-s_octs:   DB "1      "^
+s_modes:  DB "Up      "^                 ; 8 wide
+          DB "Down    "^
+          DB "Up&Down "^
+          DB "Random  "^
+          DB "Assign  "^
+          DB "Converge"^
+          DB "Diverge "^
+          DB "Repeat  "^
+          DB "Bounce  "^
+s_octs:   DB "-2     "^
+          DB "-1     "^
+          DB "1      "^
           DB "2      "^
           DB "3      "^
 s_rates:  DB "1/1    "^
@@ -364,7 +387,9 @@ s_bpm:    DB "BPM"^
 
 ; =====================================================================
 ;  Edit page: Step Sequencer
-;  Rows: 0 title, 1 Mode, 2 Rate, 3 Speed, 4 Tempo Sync, 5 Latch, 7 status
+;  Fields: Mode, Rate, Tempo Sync, Latch, Swing, Gate, Direction, Length;
+;  rows 1-6 show 6 of them (scrolling), row 7 the status. Mode = Edit hands
+;  the page to the step editor in bank D page 7.
 ; =====================================================================
 sq_enter:
         CALL sq_init
@@ -377,9 +402,13 @@ sq_exit:
 
 sq_cursor:
         CALL sq_init
+        LD A,(S_MODE)
+        CP 3
+        LD HL,ed_cursor
+        JP Z,call_d7
         LD A,(IX+0x34)
 scu_nx: INC A
-        CP 6
+        CP 8
         JR C,scu_set
         XOR A
 scu_set:
@@ -393,17 +422,51 @@ sq_plus:
         LD B,1
 sq_change:
         CALL sq_init
-        LD A,(IX+0x34)
+        LD A,(S_MODE)
+        CP 3
+        JR NZ,sch_n
+        LD A,(IX+0x34)                  ; Edit: Mode here, Step / Ratchet in the editor
+        OR A
+        JP Z,sc_mode
+        LD A,B
+        LD (M_ARG),A
+        LD HL,ed_change
+        JP call_d7
+sch_n:  LD A,(IX+0x34)
         OR A
         JR Z,sc_mode
         DEC A
-        JR Z,sc_rate                    ; Rate: division when synced, else BPM
+        JP Z,sc_rate                    ; Rate: division when synced, else BPM
         DEC A
-        JR Z,sc_sync
+        JP Z,sc_sync
         DEC A
         JR Z,sc_latch
         DEC A
         JR Z,sc_swing
+        DEC A
+        JR Z,sc_gate
+        DEC A
+        JR NZ,sc_len
+        LD HL,S_DIR                     ; --- Direction
+        LD C,3
+        CALL clamp_add
+        JP sc_done
+sc_len: CALL sq_plen                    ; --- Length 1 .. steps recorded
+        OR A
+        JP Z,sc_done
+        ADD A,B
+        JP Z,sc_done
+        LD HL,S_LEN
+        CP (HL)
+        JR Z,scn_all
+        JP NC,sc_done
+        LD (S_PLEN),A
+        JP sc_done
+scn_all:
+        XOR A                           ; all of them (follows the recording)
+        LD (S_PLEN),A
+        JP sc_done
+sc_gate:
         LD HL,S_GATE                    ; --- Gate Off, 1..100 %
         LD C,100
         CALL clamp_add
@@ -435,8 +498,8 @@ sc_swing:
 sc_mode:
         LD A,(S_MODE)
         ADD A,B
-        CP 3
-        JR NC,sc_done                   ; Off .. Play
+        CP 4
+        JR NC,sc_done                   ; Off .. Edit
         CALL sq_setmode
         JP sc_done
 sc_rate:
@@ -516,7 +579,7 @@ si_lp:  LD (HL),0
         POP BC
         RET
 
-; sq_setmode: A = new mode (0 Off, 1 Rec, 2 Play)
+; sq_setmode: A = new mode (0 Off, 1 Rec, 2 Play, 3 Edit)
 sq_setmode:
         LD HL,S_MODE
         CP (HL)
@@ -546,8 +609,10 @@ sm_1:   LD A,C
 sm_2:   LD A,C
         CP 2
         JR Z,sm_play
-        LD A,1                          ; Rec: the next key / REST starts over
-        LD (S_FRESH),A
+        SUB 3                           ; Rec: the next key / REST starts over
+        JR Z,sm_fr                      ; (Edit: works on what is there)
+        LD A,1
+sm_fr:  LD (S_FRESH),A
         XOR A
         LD (S_PTIE),A
         LD (S_CHN),A
@@ -607,6 +672,10 @@ sq_speed_set:                           ; A = BPM 20..240
 ; Sequencer page drawing
 ; ---------------------------------------------------------------------
 sq_draw_all:
+        LD A,(S_MODE)
+        CP 3
+        LD HL,ed_draw                   ; Edit: the step grid (bank D page 7)
+        JP Z,call_d7
         LD HL,s_sq_title
         LD BC,0x0080
         RST FW_PRINTSTR
@@ -643,11 +712,12 @@ sql_go: LD C,2
         LD A,B
         CP 7
         JR NZ,sql_lp
-        JP sq_status
+        LD HL,sq_status                 ; row 7 (bank D page 7)
+        JP call_d7
 
-; sq_draw_value: E = field 0..5, B = row
+; sq_draw_value: E = field 0..7, B = row
 sq_draw_value:
-        LD C,80
+        LD C,74
         LD A,(IX+0x34)
         CP E
         JR NZ,sqd_n
@@ -670,7 +740,24 @@ sqd1n:  PUSH BC
         CALL sq_speed_get
         POP BC
         JP bpm_print
-sqd3:   LD A,E                          ; 2 Tempo Sync, 3 Latch, 4 Swing, 5 Gate
+sqd3:   LD A,E                          ; 2 Tempo Sync, 3 Latch, 4 Swing, 5 Gate, 6 Direction, 7 Length
+        CP 6
+        JR C,sqd3a
+        LD A,(S_DIR)
+        LD HL,s_dirs
+        JP Z,dv_str8
+        CALL sq_plen
+        OR A
+        LD HL,s_none
+        JP Z,dv_str
+        PUSH AF
+        PUSH BC
+        LD HL,s_blank7
+        RST FW_PRINTSTR
+        POP BC
+        POP AF
+        JP FW_PRINTNUM
+sqd3a:  LD A,E
         CP 3
         LD A,(S_SYNC)
         JR C,sqd3s
@@ -685,322 +772,40 @@ sqd3:   LD A,E                          ; 2 Tempo Sync, 3 Latch, 4 Swing, 5 Gate
 sqd3s:  LD HL,s_offon
         JP dv_str
 
-; sq_status: row 7.  Rec: "REC nn / nn" + " REST" / " TIE";  else "Steps nn"
-sq_status:
-        CALL seq_page
-        RET Z
-        LD HL,S_TXT
-        LD B,20
-sst_cl: LD (HL),0x20
-        INC HL
-        DJNZ sst_cl
-        LD DE,S_TXT
-        LD A,(S_MODE)
-        DEC A
-        JR Z,sst_rec
-        LD HL,s_steps
-        CALL sq_cpy
+; sq_plen: A = steps played: Length, at most the steps recorded (0 = none)
+sq_plen:
+        LD A,(S_PLEN)
+        OR A
+        JR Z,spl_all
+        PUSH HL
+        LD HL,S_LEN
+        CP (HL)
+        POP HL
+        RET C
+spl_all:
         LD A,(S_LEN)
-        CALL sq_num
-        JR sst_out
-sst_rec:
-        LD HL,s_rec
-        CALL sq_cpy
-        LD A,(S_FRESH)
-        OR A
-        LD A,(S_LEN)
-        JR Z,sst_n1
-        LD A,0xFF                       ; nothing recorded yet: "--"
-sst_n1: PUSH AF
-        CALL sq_num
-        LD HL,s_of
-        CALL sq_cpy
-        POP AF
-        CALL sq_num
-        LD A,(S_FRESH)
-        OR A
-        JR NZ,sst_out
-        LD A,(S_PTIE)
-        OR A
-        LD HL,s_tie
-        JR NZ,sst_tag
-        LD A,(S_RSTAT)
-        OR A
-        JR Z,sst_out
-        DEC A
-        LD HL,s_rest
-        JR Z,sst_tag
-        LD HL,s_tie
-sst_tag:
-        CALL sq_cpy
-sst_out:
-        LD HL,S_TXT+19
-        SET 7,(HL)
-        LD HL,S_TXT
-        LD BC,0x0702
-        RST FW_PRINTSTR
         RET
 
-; sq_cpy: copy the bit-7-terminated string at HL to DE (without the bit)
-sq_cpy: LD A,(HL)
-        AND 0x7F
-        LD (DE),A
-        INC DE
-        BIT 7,(HL)
-        INC HL
-        JR Z,sq_cpy
-        RET
-; sq_num: two digits of A (0-99) at DE; 0xFF = "--"
-sq_num: CP 0xFF
-        JR NZ,sqn_d
-        LD A,0x2D
-        LD (DE),A
-        INC DE
-        LD (DE),A
-        INC DE
-        RET
-sqn_d:  LD C,0x2F
-sqn_t:  INC C
-        SUB 10
-        JR NC,sqn_t
-        ADD A,0x3A
-        EX DE,HL
-        LD (HL),C
-        INC HL
-        LD (HL),A
-        INC HL
-        EX DE,HL
-        RET
-
-; ---------------------------------------------------------------------
-; Recording (from an_pre: Rec, page on screen, every note-routine pass)
-; ---------------------------------------------------------------------
-seq_rec:
-        CALL sq_init
-        XOR A
-        LD (S_NEWC),A
-        LD (S_OTH),A
-        LD (S_HELD),A
-        LD HL,KEYS_LOCAL
-        LD DE,S_PREV
-        LD C,0                          ; note number of bit 0
-sr_byte:
-        LD A,(HL)
-        SET 5,L
-        OR (HL)                         ; + MIDI-held notes
-        RES 5,L
-        PUSH HL
-        LD H,A                          ; H = cur
-        LD A,(DE)
-        CPL
-        AND H
-        LD L,A                          ; L = new
-        LD A,H
-        LD (DE),A
-        OR A
-        JR Z,sr_nh
-        LD A,1
-        LD (S_HELD),A
-sr_nh:  LD A,L
-        CPL
-        AND H
-        JR Z,sr_no
-        LD A,1
-        LD (S_OTH),A                    ; a key held that is not new
-sr_no:  LD A,L
-        OR A
-        JR Z,sr_nx
-        LD B,8
-sr_bit: SRL L
-        JR NC,sr_b0
-        LD A,(S_NEWC)                   ; collect (up to 4 per scan)
-        CP 4
-        JR NC,sr_b0
-        PUSH HL
-        LD HL,S_NEWL
-        ADD A,L
-        LD L,A
-        LD (HL),C
-        LD HL,S_NEWC
-        INC (HL)
-        POP HL
-sr_b0:  INC C
-        DJNZ sr_bit
-        LD A,C
-        SUB 8
-        LD C,A
-sr_nx:  POP HL
-        LD A,C
-        ADD A,8
-        LD C,A
-        INC HL
-        INC DE
-        BIT 7,C
-        JR Z,sr_byte
-        ; --- new keys
-        LD A,(S_NEWC)
-        OR A
-        JR Z,sr_rel
-        LD B,A
-        LD HL,S_NEWL
-sr_new: PUSH BC
-        PUSH HL
-        LD A,(HL)
-        BIT 2,(IX+2)
-        JR NZ,sr_para
-        LD (S_T),A                      ; mono: one step per key
-        LD HL,S_T
-        LD B,1
-        LD A,(S_OTH)                    ; legato (previous key still down) = tie
-        LD C,A
-        LD A,(S_PTIE)
-        OR C
-        CALL rec_step
-        LD A,1
-        LD (S_OTH),A                    ; the next new key in this scan is legato too
-        JR sr_nn
-sr_para:
-        LD C,A                          ; chord: add, more than 3 -> oldest two + newest
-        LD A,(S_CHN)
-        CP 3
-        JR C,sr_pa
-        LD A,2
-        JR sr_ps
-sr_pa:  INC A
-        LD (S_CHN),A
-        DEC A
-sr_ps:  LD HL,S_CHORD
-        ADD A,L
-        LD L,A
-        LD (HL),C
-sr_nn:  POP HL
-        POP BC
-        INC HL
-        DJNZ sr_new
-sr_rel: ; paraphonic: the chord is recorded when every key is up
-        BIT 2,(IX+2)
-        RET Z
-        LD A,(S_HELD)
-        OR A
-        RET NZ
-        LD A,(S_CHN)
+; rat_any: NZ if the sequencer plays and any step ratchets
+rat_any:
+        LD A,(S_ACT)
         OR A
         RET Z
-        LD B,A
-        XOR A
-        LD (S_CHN),A
-        LD HL,S_CHORD
-        CALL sq_sort
-        LD A,(S_PTIE)
-        JP rec_step
-
-; rec_step: HL -> B notes (1-3, ascending), A = tie wanted
-rec_step:
-        LD (S_FLG),A
-        CALL sq_fresh
-        LD A,(S_LEN)
-        CP 16
-        RET NC                          ; full
-        OR A
-        JR Z,rs_nt                      ; the first step can't be tied
-        PUSH HL
-        DEC A
-        CALL sq_ptr
-        INC HL
-        INC HL
-        INC HL
-        LD A,(HL)
-        POP HL
-        AND 3
-        JR NZ,rs_t                      ; previous step a rest: no tie
-rs_nt:  XOR A
-        LD (S_FLG),A
-rs_t:   LD A,(S_REF)
-        INC A
-        JR NZ,rs_r
-        LD A,(HL)
-        LD (S_REF),A                    ; the note that lands on the playing key
-rs_r:   LD C,B                          ; C = notes
-        PUSH HL
-        LD A,(S_LEN)
-        CALL sq_ptr
-        EX DE,HL                        ; DE -> step
-        POP HL
         PUSH BC
-        LD BC,3                         ; (unused slots are never read)
-        LDIR
+        PUSH HL
+        LD HL,SQ_STEPS+3
+        LD B,16
+        XOR A
+ra_lp:  OR (HL)
+        INC L
+        INC L
+        INC L
+        INC L
+        DJNZ ra_lp
+        AND 0x0C
+        POP HL
         POP BC
-        LD A,(S_FLG)
-        OR A
-        LD A,C                          ; flags: note count + tie
-        JR Z,rs_f
-        OR 0x80
-rs_f:   LD (DE),A
-        LD HL,S_LEN
-        INC (HL)
-        LD A,(S_FLG)
-        OR A
-        JR Z,rs_s
-        LD A,2
-rs_s:   LD (S_RSTAT),A
-        XOR A
-        LD (S_PTIE),A
-        JP sq_status
-
-; sq_fresh: the first key / REST after choosing Rec clears the sequence
-sq_fresh:
-        LD A,(S_FRESH)
-        OR A
-        RET Z
-        XOR A
-        LD (S_FRESH),A
-        LD (S_LEN),A
-        DEC A
-        LD (S_REF),A
         RET
-
-; REST (MASTER while recording)
-sq_rest:
-        CALL sq_init
-        CALL sq_fresh
-        LD A,(S_LEN)
-        CP 16
-        RET NC
-        CALL sq_ptr
-        LD B,4
-srs_cl: LD (HL),0
-        INC HL
-        DJNZ srs_cl
-        LD HL,S_LEN
-        INC (HL)
-        XOR A
-        LD (S_PTIE),A
-        INC A
-        LD (S_RSTAT),A
-        JP sq_status
-
-; TIE (EDIT while recording): the next step is tied to the note before it
-sq_tie: CALL sq_init
-        LD A,(S_FRESH)
-        OR A
-        RET NZ
-        LD A,(S_LEN)
-        OR A
-        RET Z
-        DEC A
-        CALL sq_ptr
-        INC HL
-        INC HL
-        INC HL
-        LD A,(HL)
-        AND 3
-        RET Z                           ; after a rest there is nothing to tie
-        LD A,(S_PTIE)
-        XOR 1
-        LD (S_PTIE),A
-        XOR A
-        LD (S_RSTAT),A
-        JP sq_status
 
 ; sq_ptr: HL -> step A
 sq_ptr: ADD A,A
@@ -1038,33 +843,25 @@ so_ok:  DEC HL
 ; Playback: one step (from do_step via ds_hook, main loop)
 ; ---------------------------------------------------------------------
 seq_step:
-        XOR A
+        LD A,(V_REPT)                   ; a ratchet strike: the same notes again
+        OR A
+        JP NZ,ss_rep
         LD (S_HOLD),A
-        LD A,(S_LEN)
+        CALL sq_plen
         OR A
         RET Z                           ; nothing recorded
-        LD B,A
-        LD A,(V_STEP)
-        INC A
-        CP B
-        JR C,ss_pos
-        XOR A
-ss_pos: LD (V_STEP),A
+        LD E,A                          ; E = steps played
+        CALL ss_pos                     ; A = this step, D = the one after it
         LD C,A
         LD A,(V_SILENT)                 ; zero-length step (swing 0 / 100 %)
         OR A
         RET NZ
-        LD A,C
-        LD C,A
-        INC A                           ; the step after this one
-        CP B
-        JR C,ss_nx
-        XOR A
-ss_nx:  CALL sq_ptr
+        LD A,D
+        CALL sq_ptr
         INC HL
         INC HL
         INC HL
-        LD D,(HL)                       ; its flags
+        LD D,(HL)                       ; flags of the step after this one
         LD A,C
         CALL sq_ptr
         PUSH HL
@@ -1077,11 +874,27 @@ ss_nx:  CALL sq_ptr
         AND 3
         JP Z,gate_off                   ; rest (and MIDI note-offs)
         LD B,A                          ; B = notes
+        XOR A
         BIT 7,D
         JR Z,ss_h0
-        LD A,1
-        LD (S_HOLD),A                   ; next step tied: no gate-off this step
-ss_h0:  ; the newest held key transposes: first recorded note -> that key
+        INC A                           ; next step tied: no gate-off this step
+ss_h0:  LD (S_HNX),A
+        LD (S_HOLD),A
+        LD A,(S_FLG)
+        AND 0x0C
+        JR Z,ss_h1
+        RRCA
+        RRCA
+        INC A                           ; strikes 2..4
+        PUSH BC
+        PUSH HL
+        CALL ss_rat
+        POP HL
+        POP BC
+        JR Z,ss_h1
+        XOR A                           ; the tie belongs to the last strike
+        LD (S_HOLD),A
+ss_h1:  ; the newest held key transposes: first recorded note -> that key
         LD A,(V_OCNT)
         OR A
         LD A,(S_REF)
@@ -1121,7 +934,9 @@ ss_ok:  LD (DE),A
         POP BC
         LD HL,S_T
         CALL sq_sort
-        PUSH BC
+        LD A,B
+        LD (S_TN),A
+ss_out: PUSH BC
         CALL mx_step                    ; MIDI
         POP BC
         BIT 2,(IX+2)
@@ -1139,6 +954,123 @@ ss_para:                                ; paraphonic: chord (one note = all osci
         LD A,B
         JP pn_have
 
+
+
+; ss_rep: ratchet strike (nx_step started a sub-step): play the step's notes again
+ss_rep: XOR A
+        LD (V_REPT),A
+        LD (S_HOLD),A
+        LD A,(V_RATN)                   ; the last strike: a tie to the next step holds
+        OR A
+        JR NZ,ssr_1
+        LD A,(S_HNX)
+        LD (S_HOLD),A
+ssr_1:  CALL mx_off                     ; MIDI: strike again
+        LD A,(S_TN)
+        LD B,A
+        JP ss_out
+
+; ss_rat: A = strikes (2..4): split the step that just started into equal
+; sub-steps (the last takes the rounding), each with Gate % of its length.
+; Z if the step is too short to split.
+ss_rat: LD C,A
+        DI
+        LD HL,(V_SLEN)
+        EI
+        PUSH BC
+        PUSH HL
+        CALL div_hl_c                   ; HL = sub-step length
+        POP DE                          ; DE = whole step
+        LD A,H
+        OR L
+        JR Z,ssr_no
+        EX DE,HL                        ; HL = whole step, DE = sub-step
+        LD B,C
+        DEC B
+ssr_l:  OR A
+        SBC HL,DE
+        DJNZ ssr_l                      ; HL = last sub-step
+        PUSH HL
+        CALL g_gate
+        CALL gate_pt                    ; HL = gate-off point of a sub-step
+        POP BC
+        DI
+        LD (V_GOFF),HL
+        LD (V_RSUB),DE
+        LD (V_SLEN),DE
+        LD (V_RLAST),BC
+        POP BC
+        LD A,C
+        DEC A
+        LD (V_RATN),A
+        XOR A
+        LD (V_GDONE),A
+        EI
+        INC A                           ; NZ
+        RET
+ssr_no: POP BC
+        XOR A
+        RET
+
+; ss_pos: E = steps played (1..16). Moves the pattern on (V_STEP = phase,
+; 0xFF at the start) -> A = step to play now, D = the step after it.
+ss_pos: LD A,(S_DIR)
+        CP 3
+        JR Z,sp_rnd
+        LD C,E                          ; C = period: E steps, Ping-pong 2E-2
+        CP 2
+        JR NZ,sp_p
+        LD A,E
+        ADD A,A
+        SUB 2
+        JR NZ,sp_pp
+        INC A                           ; one step
+sp_pp:  LD C,A
+sp_p:   LD A,(V_STEP)
+        INC A
+        CALL mod_c
+        LD (V_STEP),A
+        PUSH AF
+        INC A
+        CALL mod_c
+        CALL sp_map
+        LD D,A
+        POP AF
+; sp_map: A = phase -> step (E = steps, C = period); uses B
+sp_map: LD B,A
+        LD A,(S_DIR)
+        CP 1
+        LD A,B
+        JR Z,sp_rv
+        RET C                           ; Forward
+        CP E                            ; Ping-pong: up, then back down
+        RET C
+        LD A,C
+        SUB B
+        RET
+sp_rv:  LD A,E                          ; Reverse
+        DEC A
+        SUB B
+        RET
+sp_rnd: LD A,(V_STEP)                   ; Random: the next step is chosen now, so a
+        INC A                           ; tie into it is known in time
+        JR NZ,spr_1
+        CALL sp_rn                      ; pattern start: choose this one too
+        LD (S_RNX),A
+spr_1:  XOR A
+        LD (V_STEP),A
+        LD A,(S_RNX)
+        LD C,E
+        CALL mod_c                      ; (Length may have shrunk)
+        PUSH AF
+        CALL sp_rn
+        LD (S_RNX),A
+        LD D,A
+        POP AF
+        RET
+sp_rn:  CALL rng
+        LD C,E
+        JP mod_c
 
 ; ---------------------------------------------------------------------
 ; MIDI out
@@ -1546,6 +1478,8 @@ cc_main:
         OR A
         LD A,1
         JR Z,cc_want
+        CALL rat_any                    ; ratchet strikes fall between F8s
+        JR NZ,cc_t2
         CALL g_swing                    ; the timer is needed when an event can fall
         CP 50                           ; between F8s: Swing, or a Gate other than
         JR NZ,cc_t2                     ; Off / 50 % / 100 %
@@ -1740,6 +1674,61 @@ cr_redraw:
         JP Z,call_d
         RET
 
+; oct_idx: A = Octave as 0..4 (-2 -1 1 2 3). Uses A only.
+oct_idx:
+        LD A,(V_ODN)
+        OR A
+        LD A,(V_OCT)
+        JR Z,oi_up
+        NEG
+oi_up:  ADD A,2
+        RET
+; oct_set: A = 0..4 -> V_OCT (octaves - 1), V_ODN (1 = down)
+oct_set:
+        SUB 2
+        JR C,os_dn
+        LD (V_OCT),A
+        XOR A
+        LD (V_ODN),A
+        RET
+os_dn:  NEG
+        LD (V_OCT),A
+        LD A,1
+        LD (V_ODN),A
+        RET
+
+; hold_latch: EDIT held 2 s (from svc_poll): Latch of the sequencer while it
+; plays, else of the arpeggiator; like changing Latch on its page
+hold_latch:
+        LD A,(S_ACT)
+        OR A
+        LD HL,S_LATCH
+        JR NZ,hlt_t
+        LD HL,V_LATCH
+hlt_t:  LD A,(HL)
+        XOR 1
+        LD (HL),A
+        CALL scan_reset
+        SET 7,(IX-0x68)
+        JP cr_redraw
+
+; div_hl_c: A = HL / C (quotient in HL, its low byte in A), C >= 1
+div_hl_c:
+        PUSH BC
+        LD B,16
+        XOR A
+dvh_lp: ADD HL,HL
+        RLA
+        JR C,dvh_sub
+        CP C
+        JR C,dvh_skp
+dvh_sub: SUB C
+        INC L
+dvh_skp: DJNZ dvh_lp
+        LD A,L
+        POP BC
+        RET
+
 ; band: A = value 0..127, C = choices -> A = 0..C-1
 band:   LD D,A
         LD E,C
@@ -1789,14 +1778,13 @@ cao_off:
         RET Z
         JP arp_stop
 ca_mode:
-        LD C,5
+        LD C,9
         CALL band
         LD (V_MODE),A
         RET
-ca_oct: LD C,3
+ca_oct: LD C,5                          ; -2 -1 1 2 3
         CALL band
-        LD (V_OCT),A
-        RET
+        JP oct_set
 ca_rate:                                ; like the Rate row: division if synced, else BPM
         LD B,A
         LD A,(V_SYNC)
@@ -1992,14 +1980,17 @@ s_sq_labels: DB "Mode        "^             ; 12 wide
              DB "Latch       "^
              DB "Swing       "^
              DB "Gate        "^
+             DB "Direction   "^
+             DB "Length      "^
 s_sq_modes:  DB "Off    "^
              DB "Rec    "^
              DB "Play   "^
-s_steps:     DB "Steps "^
-s_rec:       DB "REC "^
-s_of:        DB " / "^
-s_rest:      DB " REST"^
-s_tie:       DB " TIE"^
+             DB "Edit   "^
+s_dirs:      DB "Forward "^                 ; 8 wide
+             DB "Reverse "^
+             DB "PingPong"^
+             DB "Random  "^
+s_none:      DB "--     "^
 
 d6_end:
         ASSERT d6_end <= 0x10000

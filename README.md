@@ -1,6 +1,6 @@
 # Minimoog Voyager OS 4.0
 
-An update to the Voyager's OS 3.6 firmware. It adds an arpeggiator, a step sequencer, MIDI note out, extra envelope controls, paraphonic modes and MIDI CC control of every new setting.
+An update to the Voyager's OS 3.6 firmware. It adds an arpeggiator, a step sequencer with step editing and ratchets, MIDI note out, extra envelope controls, paraphonic modes and MIDI CC control of the new settings.
 
 > **Not fully tested on hardware.** You can always go back to stock 3.6 (see below).
 
@@ -22,17 +22,24 @@ All new pages are added to the **EDIT** menu, after the stock items.
 
 ### Arpeggiator
 - **On / Off**
-- **Mode:** Up, Down, Up&Down, Random, Assign
-- **Octave:** 1–3
+- **Mode:** Up, Down, Up&Down, Random, Assign, Converge, Diverge, Repeat, Bounce
+  - **Converge:** outside notes moving inward: lowest, highest, second lowest, second highest, and so on.
+  - **Diverge:** the same pattern backwards, from the middle outward.
+  - **Repeat:** Up, with every note played twice.
+  - **Bounce:** Up within each octave, with the octaves going up and then back down instead of jumping back to the bottom.
+- **Octave:** -2, -1, 1, 2, 3 (default 1). 2 and 3 extend the range up one or two octaves; -1 and -2 extend it down instead.
 - **Rate:** shows the Speed (20–240 BPM) while Tempo Sync is Off, and the division (1/1 to 1/64) while it is On
 - **Tempo Sync:** follows MIDI clock
-- **Latch:** holding EDIT for 2 seconds also toggles it (the LED flashes)
+- **Latch:** holding EDIT for 2 seconds also toggles it, and the EDIT LED flashes while latched
 - **Swing** and **Gate** (see below)
 - The page scrolls to fit all eight settings.
 
 ### Step sequencer
-- **Mode:** Off, Rec, Play
+- **Mode:** Off, Rec, Play, Edit
 - **Rate**, **Tempo Sync**, **Latch**, **Swing**, **Gate**: same as the arpeggiator, with divisions 1/1 to 1/32
+- **Latch by holding EDIT:** while the sequencer plays, holding EDIT for 2 seconds toggles its Latch, as on the arpeggiator. In Rec and Edit, EDIT stays the tie button.
+- **Direction:** Forward, Reverse, PingPong (up and back, the end steps once), Random
+- **Length:** how many steps play, from 1 up to the number recorded. A new recording sets it back to all steps.
 - **Rec:** each key you play is a step, up to 16 steps.
   - MASTER adds a rest.
   - EDIT, or playing legato, adds a tie.
@@ -40,6 +47,29 @@ All new pages are added to the **EDIT** menu, after the stock items.
 - **Play:** the key you hold transposes the sequence.
 - A status line on the bottom row shows what the sequencer is doing.
 - The sequence is not saved at power-off.
+
+### Step Edit (sequencer Mode = Edit)
+Edit works on the sequence in memory while the sequencer is stopped.
+
+- **The screen** shows all 16 steps in a 4 × 4 grid, with the selected step highlighted:
+  - a note name and octave (middle C = C4);
+  - `~` after the note for a tie, `+` for a chord, and a digit 2–4 for a ratchet;
+  - `---` for a rest, and `.` for a step past the end.
+- **CURSOR** moves between Mode, Step and Ratchet.
+- **Step:** the value knob or +/− picks the step. The step after the last one is an empty slot for adding a step.
+- **Press a key** to replace the selected step's note. The tie and ratchet are kept, and the cursor moves on to the next step.
+- **MASTER** makes the selected step a rest and moves on.
+- **EDIT** ties the selected step to the one before it, or unties it. Both steps need notes.
+- **Chords:** in a Para mode, keys held together make a chord step, written when you let go.
+- **Ratchet:** 1–4 strikes for the selected step (see below).
+- **Leaving the page:** while in Edit, MASTER and EDIT are used by the editor, as in Rec. Set Mode to Play or Off first.
+
+### Ratchets (sequencer)
+- Each step can strike **1–4 times** in its own time, evenly spaced. Set it in Step Edit.
+- Each strike has its own gate, Gate % of the strike's length. Each strike also sends its own MIDI note.
+- A tie into the next step applies to the last strike.
+- **Under MIDI clock** the strikes are placed between clock ticks, like Swing. With the Voyager's own internal MIDI clock switched on, they are rounded to that clock's ticks.
+- **At Gate 100 %** the strikes join up on the Voyager's own sound (legato), but MIDI still sends a note for each strike.
 
 ### Swing (arpeggiator and sequencer)
 - **0–100 % in 1 % steps.** 50 % is straight and is the default.
@@ -80,6 +110,13 @@ Held keys go to the oscillators from lowest to highest. The lowest note keeps gl
 ### Oscillator Tune page
 - **Tuning** of Oscillators 2 and 3 for the paraphonic modes: Oscillator, Point, Coarse and Fine.
 - **Beat Freq:** detunes Oscillator 2 or 3 by up to ±3.5 Hz, in any keyboard mode.
+- **Osc 1 Wave, Osc 2 Wave, Osc 3 Wave:** Knob, Saw or Square.
+  - **Saw** holds that oscillator's waveform at WAVE 088 (a true sawtooth); **Square** holds it at 178 (a 50 % square). **Knob** is normal.
+  - While locked, the WAVE knob and MOD1/MOD2 pot mapping no longer move that oscillator's waveform.
+  - Bus modulation to Wave (LFO, envelopes and so on, through the Mod Wheel and Pedal busses) is analog and is added after the firmware's voltage. It still reaches a locked oscillator, and it can't be switched per oscillator.
+  - The exact sawtooth and square points can vary a little between instruments.
+  - Kept through power-off when the tuning is.
+- The page scrolls to fit all eight settings.
 
 ## MIDI CC map
 
@@ -91,14 +128,14 @@ The new settings listen on the Voyager's MIDI receive channel.
 | CC | Setting | Values |
 |---:|---|---|
 | 89 | Arp On | Off / On |
-| 90 | Arp Mode | Up / Down / Up&Down / Random / Assign |
-| 91 | Arp Octave | 1 / 2 / 3 |
+| 90 | Arp Mode | Up / Down / Up&Down / Random / Assign / Converge / Diverge / Repeat / Bounce |
+| 91 | Arp Octave | -2 / -1 / 1 / 2 / 3 |
 | 92 | Rate (Arp + Seq) | Division when synced, otherwise 20–240 BPM |
 | 93 | Tempo Sync (Arp + Seq) | Off / On |
 | 94 | Arp Latch | Off / On |
 | 95 | Arp Swing | 0–100 % |
 | 96 | Arp Gate | Off–100 % |
-| 97 | Seq Mode | Off / Rec / Play |
+| 97 | Seq Mode | Off / Rec / Play (Edit is front panel only) |
 | 98 | Seq Latch | Off / On |
 | 99 | Seq Swing | 0–100 % |
 | 100 | Seq Gate | Off–100 % |
@@ -121,7 +158,7 @@ The new settings listen on the Voyager's MIDI receive channel.
   - Each one follows its own Tempo Sync setting. While synced, the same CC value gives both the same division. The sequencer's shortest division is 1/32, so at the top of the range, where the arpeggiator reaches 1/64, the sequencer stays at 1/32.
   - While not synced, CC 92 sets both Speeds to the same BPM.
 - **Beat Freq** applies to the oscillator selected on the Oscillator Tune page.
-- **Front panel only:** the Oscillator Tune page's Oscillator, Point, Coarse and Fine settings.
+- **Front panel only:** the Oscillator Tune page's Oscillator, Point, Coarse and Fine settings; the sequencer's Direction, Length, Edit mode and ratchets.
 - **CC 98–101 are also the MIDI RPN/NRPN numbers.** A DAW or controller that sends RPN or NRPN messages on the Voyager's channel will move Seq Latch, Seq Swing, Seq Gate and VCF Env Delay. Setting pitch-bend range is a common way this happens.
 - **CC 114–121 and 124–127** are ignored, as on the stock firmware. CC 122 and 123 keep their standard MIDI jobs.
 - **All stock Voyager CC assignments are unchanged.**

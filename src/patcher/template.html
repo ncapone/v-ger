@@ -43,7 +43,7 @@ button:focus-visible,.btn:focus-visible,label:focus-within{outline:3px solid var
   <div class="wrap">
     <div>
       <h1>Voyager OS 4.0 patcher</h1>
-      <p>Turns the stock OS 3.6 firmware files into OS 4.0: arpeggiator, step sequencer, MIDI note out, envelope extras and paraphonic modes. Everything happens in this page; nothing is uploaded.</p>
+      <p>Turns the stock OS 3.6 firmware files into OS 4.0: arpeggiator, step sequencer with step editing and ratchets, MIDI note out, envelope extras and paraphonic modes. Everything happens in this page; nothing is uploaded.</p>
       <div id="drop">
         <label class="btn" id="pick">Choose 3.6 .syx files<input id="files" type="file" accept=".syx,application/octet-stream" multiple></label>
         <span id="hint">or drop them on this panel</span>
@@ -141,19 +141,35 @@ td.v{color:var(--soft)}
     <div class="fgrid">
       <div class="fc"><h3>Arpeggiator <small>EDIT page</small></h3><ul>
         <li><strong>On / Off</strong></li>
-        <li><strong>Mode:</strong> Up, Down, Up&amp;Down, Random, Assign</li>
-        <li><strong>Octave:</strong> 1–3</li>
+        <li><strong>Mode:</strong> Up, Down, Up&amp;Down, Random, Assign, <strong>Converge</strong> (outside notes moving inward), <strong>Diverge</strong> (middle outward), <strong>Repeat</strong> (every note twice), <strong>Bounce</strong> (octaves up, then back down)</li>
+        <li><strong>Octave:</strong> -2, -1, 1, 2, 3 (default 1); minus values extend the range down</li>
         <li><strong>Rate:</strong> Speed 20–240 BPM while Tempo Sync is Off; division 1/1–1/64 while it is On</li>
         <li><strong>Tempo Sync</strong> to MIDI clock</li>
         <li><strong>Latch</strong>, also by holding EDIT for 2 s (the LED flashes)</li>
         <li><strong>Swing</strong> and <strong>Gate</strong></li>
       </ul></div>
       <div class="fc"><h3>Step sequencer <small>EDIT page</small></h3><ul>
-        <li><strong>Mode:</strong> Off, Rec, Play</li>
+        <li><strong>Mode:</strong> Off, Rec, Play, Edit</li>
         <li><strong>Rate, Tempo Sync, Latch, Swing, Gate</strong> as on the arpeggiator, divisions 1/1–1/32</li>
+        <li><strong>Direction:</strong> Forward, Reverse, PingPong, Random</li>
+        <li><strong>Length:</strong> steps played, 1 up to the steps recorded</li>
+        <li><strong>Latch</strong> also by holding EDIT for 2 s while it plays (the LED flashes)</li>
         <li><strong>Rec:</strong> each key is a step, up to 16. MASTER adds a rest; EDIT or playing legato adds a tie. In a Para mode, keys held together make a chord step.</li>
         <li><strong>Play:</strong> the key you hold transposes the sequence</li>
         <li>Status line on the bottom row. Not saved at power-off.</li>
+      </ul></div>
+      <div class="fc"><h3>Step Edit <small>sequencer Mode = Edit</small></h3><ul>
+        <li>All 16 steps in a 4×4 grid: note name, <code>~</code> tie, <code>+</code> chord, ratchet digit, <code>---</code> rest</li>
+        <li><strong>CURSOR:</strong> Mode, Step, Ratchet; value knob / +− picks the step</li>
+        <li><strong>A key</strong> replaces the selected step’s note and moves on; the slot after the last step adds one</li>
+        <li><strong>MASTER</strong> = rest, <strong>EDIT</strong> = tie on / off; in a Para mode, keys held together make a chord</li>
+        <li>Works while the sequencer is stopped. Set Mode to Play or Off before leaving the page.</li>
+      </ul></div>
+      <div class="fc"><h3>Ratchets <small>sequencer, per step</small></h3><ul>
+        <li><strong>1–4 strikes</strong> per step, evenly spaced in the step’s time</li>
+        <li>Each strike has its own gate (Gate % of the strike) and its own MIDI note</li>
+        <li>A tie into the next step applies to the last strike</li>
+        <li>Placed between MIDI clock ticks, like Swing</li>
       </ul></div>
       <div class="fc"><h3>Swing <small>arp + sequencer</small></h3><ul>
         <li><strong>0–100 %</strong> in 1 % steps; 50 % is straight (default)</li>
@@ -187,6 +203,7 @@ td.v{color:var(--soft)}
       <div class="fc"><h3>Oscillator Tune <small>EDIT page</small></h3><ul>
         <li><strong>Tuning</strong> of Osc 2 and 3 for the Para modes: Oscillator, Point, Coarse, Fine</li>
         <li><strong>Beat Freq:</strong> detunes Osc 2 or 3 by up to ±3.5 Hz, in any keyboard mode</li>
+        <li><strong>Osc 1 / 2 / 3 Wave:</strong> Knob, Saw (holds WAVE at 088) or Square (178). Locked waves ignore the knob and MOD1/MOD2 pot mapping; bus modulation to Wave is analog and still applies.</li>
       </ul></div>
       <div class="fc"><h3>MIDI <small>note out + CCs</small></h3><ul>
         <li><strong>Note out:</strong> arpeggiator and sequencer notes go out on the MIDI out channel when MIDI Enables &gt; note out is on</li>
@@ -207,8 +224,8 @@ td.v{color:var(--soft)}
         <tbody>
           <tr class="grp"><td colspan="3">Arpeggiator</td></tr>
           <tr><td class="cc">89</td><td>Arp On</td><td class="v">Off / On</td></tr>
-          <tr><td class="cc">90</td><td>Arp Mode</td><td class="v">Up / Down / Up&amp;Down / Random / Assign</td></tr>
-          <tr><td class="cc">91</td><td>Arp Octave</td><td class="v">1 / 2 / 3</td></tr>
+          <tr><td class="cc">90</td><td>Arp Mode</td><td class="v">Up / Down / Up&amp;Down / Random / Assign / Converge / Diverge / Repeat / Bounce</td></tr>
+          <tr><td class="cc">91</td><td>Arp Octave</td><td class="v">-2 / -1 / 1 / 2 / 3</td></tr>
           <tr class="grp"><td colspan="3">Arpeggiator + sequencer</td></tr>
           <tr><td class="cc">92</td><td>Rate (Arp + Seq)</td><td class="v">Division when synced, else 20–240 BPM</td></tr>
           <tr><td class="cc">93</td><td>Tempo Sync (Arp + Seq)</td><td class="v">Off / On</td></tr>
@@ -217,7 +234,7 @@ td.v{color:var(--soft)}
           <tr><td class="cc">95</td><td>Arp Swing</td><td class="v">0–100 %</td></tr>
           <tr><td class="cc">96</td><td>Arp Gate</td><td class="v">Off–100 %</td></tr>
           <tr class="grp"><td colspan="3">Sequencer</td></tr>
-          <tr><td class="cc">97</td><td>Seq Mode</td><td class="v">Off / Rec / Play</td></tr>
+          <tr><td class="cc">97</td><td>Seq Mode</td><td class="v">Off / Rec / Play (Edit: front panel)</td></tr>
           <tr><td class="cc">98</td><td>Seq Latch</td><td class="v">Off / On</td></tr>
           <tr><td class="cc">99</td><td>Seq Swing</td><td class="v">0–100 %</td></tr>
           <tr><td class="cc">100</td><td>Seq Gate</td><td class="v">Off–100 %</td></tr>
@@ -243,7 +260,7 @@ td.v{color:var(--soft)}
         <h3 style="font:700 19px 'Inter Tight',Inter,sans-serif;margin:0 0 10px">Notes</h3>
         <ul class="notes">
           <li><strong>CC 92 and 93 drive both</strong> the arpeggiator and the sequencer. Each follows its own Tempo Sync: while synced, one value gives both the same division (the sequencer stops at 1/32 where the arp reaches 1/64); while free, both get the same BPM.</li>
-          <li><strong>Beat Freq</strong> applies to the oscillator selected on the Oscillator Tune page. That page’s Oscillator, Point, Coarse and Fine are front-panel only.</li>
+          <li><strong>Beat Freq</strong> applies to the oscillator selected on the Oscillator Tune page. That page’s Oscillator, Point, Coarse and Fine are front-panel only, as are the sequencer’s Direction, Length, Edit mode and ratchets.</li>
           <li><strong>CC 98–101 are also the RPN/NRPN numbers.</strong> Gear that sends RPN or NRPN on the Voyager’s channel (setting pitch-bend range, for example) will move Seq Latch, Seq Swing, Seq Gate and VCF Env Delay.</li>
           <li><strong>CC 114–121 and 124–127</strong> are ignored, as on stock; 122 and 123 keep their standard MIDI jobs.</li>
           <li><strong>All stock Voyager CC assignments</strong> are unchanged.</li>
