@@ -35,7 +35,8 @@ EDIT menu additions (after the stock items):
                    Release for Delay/Hold/Vel Amt/KB Track.
   Oscillator Tune  Tuning for the paraphonic modes, Beat Freq
                    (+/-3.5 Hz detune of Osc 2/3), and Osc 1/2/3 Wave:
-                   Knob, Saw (WAVE 088) or Square (WAVE 178). A locked
+                   Knob, Saw (WAVE 088), Square (178), Triangle (000)
+                   or Pulse (235, about 25 %). A locked
                    wave ignores its knob and MOD1/MOD2 pot mapping; bus
                    modulation to Wave is analog and still applies.
 Keyboard Modes:    adds Para 2 (Osc 1+2) and Para 3 (all three).

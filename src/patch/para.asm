@@ -53,13 +53,16 @@ CH_OCT3         EQU 0x86        ; parameter 800E (Osc 3 Octave)
 
 ; Wave lock (Oscillator Tune page): a locked oscillator's WAVE voltage is fixed at
 ; the Saw (088) or Square (178) setting, whatever the knob or MOD1/MOD2 pot
-; mapping do. 2 bits per oscillator (Osc 1 = bits 0-1): 0 Knob, 1 Saw, 2 Square.
+; mapping do. Settings 0 Knob, 1 Saw, 2 Square, 3 Triangle, 4 Pulse (25 %), packed
+; in one byte as Osc1 + 5 x Osc2 + 25 x Osc3 (0..124).
 ; The WAVE knobs are parameters 802E / 8030 / 8032, sent as group 04 position
 ; 6, group 04 position 7 and group 08 position 0 (voltage loop, A:53AC-53D0).
 W_LOCK          EQU 0x98FC      ; kept like the tuning
-W_LOCKN         EQU 0x98FB      ; its complement (else: Knob for all three)
+W_LOCKN         EQU 0x98FB      ; W_LOCK XOR 0xA5 (else: Knob for all three)
 W_SAW           EQU 0x5880      ; WAVE 088 on the parameter display (high byte)
 W_SQR           EQU 0xB280      ; WAVE 178
+W_TRI           EQU 0x0000      ; WAVE 000
+W_P25           EQU 0xEB80      ; WAVE 235 (between the Model D's 35 % at 220 and 15 % at 250)
 
 ; tuning (kept outside the cleared block; survives power-off only if RAM is battery-backed)
 CAL_MAGIC       EQU 0x98F0
@@ -835,7 +838,7 @@ t_beat:
 ; =====================================================================
 ;  Edit item "Oscillator Tune" (item 27)
 ;  Fields (IX+0x34): 0 Oscillator, 1 Point, 2 Coarse, 3 Fine, 4 Beat Freq,
-;  5-7 Osc 1-3 Wave (Knob / Saw / Square). Rows 1-7 show 7 of them, scrolled
+;  5-7 Osc 1-3 Wave (Knob / Saw / Square / Triangle / Pulse). Rows 1-7 show 7 of them, scrolled
 ;  so the cursor is visible.
 ; =====================================================================
 pt_enter:
@@ -903,29 +906,33 @@ pb_o:   LD A,(HL)
         JR Z,pg_done
         LD (HL),A
         JR pg_done
-pg_wave:                                ; Osc 1-3 Wave: Knob / Saw / Square
+pg_wave:                                ; Osc 1-3 Wave: Knob .. Pulse
         SUB 4
         LD D,A                          ; D = oscillator 0..2
         LD A,(W_LOCK)
         CALL w_get
         ADD A,B
-        CP 3
+        CP 5
         JR NC,pg_done
-        LD E,A                          ; E = new setting
-        LD A,D
+        LD C,1                          ; C = its weight: 1, 5, 25
+        INC D
+        JR pw_c
+pw_w:   LD A,C
         ADD A,A
-        LD C,A                          ; C = bit position
-        LD A,3
-        CALL w_shl
-        CPL
+        ADD A,A
+        ADD A,C
+        LD C,A
+pw_c:   DEC D
+        JR NZ,pw_w
         LD HL,W_LOCK
-        AND (HL)
-        LD (HL),A
-        LD A,E
-        CALL w_shl
-        OR (HL)
-        LD (HL),A
-        CPL
+        LD A,(HL)
+        BIT 7,B
+        JR NZ,pw_dn
+        ADD A,C
+        JR pw_st
+pw_dn:  SUB C
+pw_st:  LD (HL),A
+        XOR 0xA5
         LD (W_LOCKN),A
         JR pg_done
 pg_osc: LD HL,C_OSC
@@ -966,7 +973,7 @@ ptd_lp: PUSH BC
         POP BC
         PUSH BC
         PUSH DE
-        LD C,0x50
+        LD C,74                         ; values x=74 (up to 8 wide)
         CALL pt_val
         POP DE
         POP BC
@@ -1082,33 +1089,17 @@ pt_s_labels: DB "Oscillator"^
              DB "Osc 1 Wave"^
              DB "Osc 2 Wave"^
              DB "Osc 3 Wave"^
-pt_s_waves:  DB "Knob   "^
-             DB "Saw    "^
-             DB "Square "^
+pt_s_waves:  DB "Knob    "^
+             DB "Saw     "^
+             DB "Square  "^
+             DB "Triangle"^
+             DB "Pulse   "^
 pt_s_blank:  DB "                    "^
 pt_s_o2:     DB "Osc 2  "^
 pt_s_o3:     DB "Osc 3  "^
 pt_s_uni:    DB "Unison "^
 pt_s_p7:     DB "+7 semi"^
 
-; w_get: A = W_LOCK, D = oscillator 0..2 -> A = its setting (0 Knob, 1 Saw, 2 Square)
-w_get:  PUSH BC
-        LD B,D
-        INC B
-        JR wg_c
-wg_lp:  RRCA
-        RRCA
-wg_c:   DJNZ wg_lp
-        AND 3
-        POP BC
-        RET
-; w_shl: A << C (uses B)
-w_shl:  LD B,C
-        INC B
-        JR ws_c
-ws_lp:  ADD A,A
-ws_c:   DJNZ ws_lp
-        RET
 para_d_end:
         ASSERT para_d_end <= 0x10000
 

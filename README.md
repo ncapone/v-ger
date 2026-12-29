@@ -110,11 +110,16 @@ Held keys go to the oscillators from lowest to highest. The lowest note keeps gl
 ### Oscillator Tune page
 - **Tuning** of Oscillators 2 and 3 for the paraphonic modes: Oscillator, Point, Coarse and Fine.
 - **Beat Freq:** detunes Oscillator 2 or 3 by up to ±3.5 Hz, in any keyboard mode.
-- **Osc 1 Wave, Osc 2 Wave, Osc 3 Wave:** Knob, Saw or Square.
-  - **Saw** holds that oscillator's waveform at WAVE 088 (a true sawtooth); **Square** holds it at 178 (a 50 % square). **Knob** is normal.
+- **Osc 1 Wave, Osc 2 Wave, Osc 3 Wave:** Knob, Saw, Square, Triangle or Pulse.
+  - Each choice holds that oscillator's waveform at a fixed WAVE setting:
+    - **Saw:** 088 (a true sawtooth).
+    - **Square:** 178 (a 50 % square).
+    - **Triangle:** 000.
+    - **Pulse:** 235, about a 25 % pulse. This is an estimate between the Model D's 35 % (220) and 15 % (250) settings.
+  - **Knob** is normal.
   - While locked, the WAVE knob and MOD1/MOD2 pot mapping no longer move that oscillator's waveform.
   - Bus modulation to Wave (LFO, envelopes and so on, through the Mod Wheel and Pedal busses) is analog and is added after the firmware's voltage. It still reaches a locked oscillator, and it can't be switched per oscillator.
-  - The exact sawtooth and square points can vary a little between instruments.
+  - The exact points can vary a little between instruments.
   - Kept through power-off when the tuning is.
 - The page scrolls to fit all eight settings.
 

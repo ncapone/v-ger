@@ -357,8 +357,9 @@ w_hook: LD A,(W_LOCK)
         CALL NZ,w_dac
         JP p_dac
 ; w_dac: A = W_LOCK, D = group, B = position, HL = value: a locked oscillator's
-; WAVE goes out as Saw / Square. Keeps BC, DE.
+; WAVE goes out at its setting. Keeps BC, DE.
 w_dac:  PUSH BC
+        PUSH DE
         LD C,A
         LD A,D
         CP 0x08
@@ -368,38 +369,61 @@ w_dac:  PUSH BC
         LD A,B
         SUB 6                           ; position 6 Osc 1, 7 Osc 2
         JR C,wd_x
-        JR Z,wd_have
-        RRC C
-        RRC C
         JR wd_have
 wd_g8:  LD A,B                          ; group 08 position 0: Osc 3
         OR A
         JR NZ,wd_x
-        RRC C
-        RRC C
-        RRC C
-        RRC C
+        LD A,2
 wd_have:
+        LD D,A
         LD A,C
-        AND 3
-        JR Z,wd_x
-        LD HL,W_SAW
-        DEC A
-        JR Z,wd_x
-        LD HL,W_SQR
-wd_x:   POP BC
+        CALL w_get
+        OR A
+        JR Z,wd_x                       ; Knob
+        ADD A,A
+        LD E,A
+        LD D,0
+        LD HL,w_vals-2
+        ADD HL,DE
+        LD A,(HL)
+        INC HL
+        LD H,(HL)
+        LD L,A
+wd_x:   POP DE
+        POP BC
+        RET
+w_vals: DW W_SAW, W_SQR, W_TRI, W_P25
+
+; w_get: A = W_LOCK, D = oscillator 0..2 -> A = its setting 0..4. Keeps the rest.
+; (Also called from the Oscillator Tune page in bank D page 5.)
+w_get:  PUSH BC
+        LD B,D
+        INC B
+        JR wg_c
+wg_d:   LD C,0xFF                       ; A = A / 5
+wg_5:   INC C
+        SUB 5
+        JR NC,wg_5
+        LD A,C
+wg_c:   DJNZ wg_d
+wg_m:   SUB 5                           ; A mod 5
+        JR NC,wg_m
+        ADD A,5
+        POP BC
         RET
 
-
-; w_boot: keep the wave locks if their check byte agrees, else Knob for all
-w_boot: LD A,(W_LOCKN)
-        CPL
-        LD HL,W_LOCK
+; w_boot: keep the wave locks if they are in range and the check byte agrees,
+; else Knob for all three
+w_boot: LD A,(W_LOCK)
+        CP 125
+        JR NC,wb_clr
+        XOR 0xA5
+        LD HL,W_LOCKN
         CP (HL)
         RET Z
-        XOR A
-        LD (HL),A
-        CPL
+wb_clr: XOR A
+        LD (W_LOCK),A
+        LD A,0xA5
         LD (W_LOCKN),A
         RET
 

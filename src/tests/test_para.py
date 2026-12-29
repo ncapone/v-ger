@@ -155,7 +155,7 @@ check('list page 8', [s.strip() for (row, x, s, inv) in r.printlog if row in (2,
 item(r, 28); r.lcd.clear(); r.printlog.clear(); r.edit('t_enter')
 scr = r.screen(); print('\n'.join(scr))
 check('page title', scr[0][2:].strip(' |'), 'EDIT Oscillator Tune')
-check('tune page values', [scr[i][15:23].strip() for i in (1, 2, 3, 4, 5)], ['Osc 2', 'Unison', '128', '0', '0.0Hz'])
+check('tune page values', [scr[i][14:23].strip() for i in (1, 2, 3, 4, 5)], ['Osc 2', 'Unison', '128', '0', '0.0Hz'])
 check('Beat Freq label', scr[5][2:14].strip(), 'Beat Freq')
 check('page plays the edited value on Osc 2', dac(r, 12, 0x1111), 0x8000)
 r.m(0x81C4, 2); r.edit('t_plus')
@@ -230,13 +230,13 @@ item(r, 28); r.lcd.clear(); r.printlog.clear(); r.edit('t_enter')
 r.m(0x81C4, 4)
 for _ in range(15):
     r.edit('t_plus')
-check('Beat Freq +15 steps shows +1.5Hz', (r.screen()[5][15:23].strip(), r.m(0x98FE)), ('+1.5Hz', 15))
+check('Beat Freq +15 steps shows +1.5Hz', (r.screen()[5][14:23].strip(), r.m(0x98FE)), ('+1.5Hz', 15))
 for _ in range(40):
     r.edit('t_plus')
-check('Beat Freq stops at +3.5Hz', (r.screen()[5][15:23].strip(), r.m(0x98FE)), ('+3.5Hz', 35))
+check('Beat Freq stops at +3.5Hz', (r.screen()[5][14:23].strip(), r.m(0x98FE)), ('+3.5Hz', 35))
 for _ in range(80):
     r.edit('t_minus')
-check('Beat Freq stops at -3.5Hz', (r.screen()[5][15:23].strip(), r.m(0x98FE)), ('-3.5Hz', 0xDD))
+check('Beat Freq stops at -3.5Hz', (r.screen()[5][14:23].strip(), r.m(0x98FE)), ('-3.5Hz', 0xDD))
 r.m(0x81C4, 0); r.edit('t_plus'); r.m(0x81C4, 4); r.edit('t_minus')
 check('Osc 3 has its own Beat Freq', (r.m(0x98FE), r.m(0x98FF)), (0xDD, 0xFF))
 
